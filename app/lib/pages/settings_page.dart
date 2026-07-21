@@ -236,7 +236,7 @@ class _SettingsPageState extends State<SettingsPage> {
           const SizedBox(height: 4),
           Text(
             '开启后屏幕上会出现一个可拖动的悬浮球。在招聘 App 浏览岗位时点击小球即可自动截屏并识别 JD，无需手动截图分享。'
-            '需要授予「显示在其他应用上层」权限，且每次 App 会话需授权一次截屏（系统限制）。',
+            '需要授予「显示在其他应用上层」权限；每次开启需确认一次截屏授权（系统要求）。',
             style: Theme.of(context).textTheme.bodySmall,
           ),
           SwitchListTile(

@@ -3,8 +3,10 @@ package dev.feng.greeting.greeting_assistant
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.media.projection.MediaProjectionConfig
 import android.media.projection.MediaProjectionManager
 import android.net.Uri
+import android.os.Build
 import android.provider.Settings
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -113,7 +115,14 @@ class MainActivity : FlutterActivity() {
         }
         pendingStartResult = result
         val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-        @Suppress("DEPRECATION")
-        startActivityForResult(mpm.createScreenCaptureIntent(), REQUEST_PROJECTION)
+        if (Build.VERSION.SDK_INT >= 34) {
+            // API 34+：MediaProjectionConfig 让授权弹窗默认选中「整个屏幕」，
+            // 用户只需点一次确认（确认动作由系统强制，无法省略）。
+            val config = MediaProjectionConfig.createConfigForDefaultDisplay()
+            startActivityForResult(mpm.createScreenCaptureIntent(config), REQUEST_PROJECTION)
+        } else {
+            @Suppress("DEPRECATION")
+            startActivityForResult(mpm.createScreenCaptureIntent(), REQUEST_PROJECTION)
+        }
     }
 }
