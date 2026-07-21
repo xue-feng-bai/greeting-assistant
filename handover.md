@@ -1,6 +1,6 @@
 # 交接文档（Handover）— 打招呼助手
 
-> 更新时间：2026-07-21 23:42
+> 更新时间：2026-07-22 00:28
 > 本文档记录项目当前状态、已完成工作、遗留问题和下一步操作，供随时接续开发使用。
 
 ---
@@ -10,7 +10,7 @@
 「打招呼助手」Android App（Flutter）：在招聘软件（BOSS直聘等）看到岗位后，截图/悬浮球截屏 → 端侧 OCR 识别岗位 JD → 结合本地简历和风格模板调用 LLM 生成个性化打招呼语 → 一键复制。无自建后端，LLM 由 App 直连（OpenAI 兼容接口）。
 
 - 代码位置：`/Users/feng/Desktop/项目开发/安卓手机-招聘软件打招呼/app/`
-- 包名：`dev.feng.greeting`
+- 包名：`dev.feng.greeting.greeting_assistant`
 - 需求文档：`goal模式指令.md`；方案文档：`方案规划.md`
 - 构建产物：`app/build/app/outputs/flutter-apk/app-debug.apk`
 
@@ -41,35 +41,16 @@
 
 **测试证据截图**：`test_artifacts/`（已随 git 提交）
 
-## 四、进行中的任务：内置 LLM 配置到 APK（⚠️ 未完成，未提交）
+## 四、最新完成：编译期内置 MiniMax 配置
 
-**目标**：把 `.env`（工作区根目录）里的 MiniMax 配置编译期内置进 APK，App 开箱即用，不用手动填 Key。
-
-**.env 关键事实**：
-- `LLM_API_KEY` = MiniMax 的 Key；`LLM_BASE_URL` = MiniMax 接口地址（非 DeepSeek！）；`LLM_MODEL` = `MiniMax-M3`
-- 其余 JUDGE_*、HTTP_AGENT_TOKEN 与 App 无关，不内置
-- **安全红线**：Key 不许打印进日志/报告/git；不许硬编码进源码；`.env` 已加进 .gitignore，提交前必须确认未被跟踪
-
-**未提交改动（在工作区，保留）**：
-- `app/lib/services/settings_service.dart`：`String.fromEnvironment` 读取内置值，用户手动配置优先、内置值兜底
-- `app/lib/pages/settings_page.dart`：显示「已内置」状态
-- `.gitignore` / `app/.gitignore`：忽略 .env
-- `build_apk.sh`：从 .env 读值并带 `--dart-define` 构建的脚本
-- `app/test/builtin_config_test.dart`：新单元测试
-- `test_artifacts/v3_builtin_key/`：验证截图（01、02 为最新 23:32；03、04 是旧 DeepSeek 配置时的）
-
-**当前卡点（下一步要修的 Bug）**：
-> 23:24 用新构建的 APK 验证，23:32 截图显示设置页 Base URL **仍显示 DeepSeek 默认值**、模型仍是 deepseek-chat——MiniMax 的 URL 和 MODEL 没有生效。
->
-> 排查方向：① `build_apk.sh` 解析 .env 时引号/空格没处理干净，导致 `--dart-define` 只传成功了 LLM_API_KEY；② 或 `settings_service.dart` 中 BASE_URL/MODEL 的兜底优先级逻辑没走到内置值。先 `bash -x build_apk.sh`（或手动 echo BASE_URL/MODEL，**绝不 echo KEY**）确认注入值。
->
-> 历史背景：之前一次 401 就是拿 MiniMax Key 打 DeepSeek 地址导致的——配置指向必须是 MiniMax。
-
-**该任务剩余步骤**：
-1. 修好注入，确认设置页显示 MiniMax 地址、首页无「未配置 Key」提示
-2. 模拟器验证：测试连接成功 → 选 mock JD 截图 → OCR → 选简历 → **真实生成**打招呼语 → 历史记录写入（截图存 `test_artifacts/v3_builtin_key/`）
-3. `dart analyze` 无 error、`flutter test` 全过
-4. git 提交（feat: 编译期内置 LLM 默认配置），确认 .env 未被提交
+- `build_apk.sh` 从根目录 `.env` 读取 `LLM_API_KEY` / `LLM_BASE_URL` / `LLM_MODEL`，检查三项均非空后通过 `--dart-define` 注入；构建日志只显示非敏感的 URL 和模型。
+- 用户手动配置优先，否则回落到内置 MiniMax 配置；设置页 Key 仅显示「已内置」，不回显明文。
+- 修复设置页在 Provider 异步加载前误显示 DeepSeek 默认值的时序问题。
+- 修复 MiniMax 不接受「仅 system 消息」的 HTTP 400：初次 Prompt 改为非空 user 消息。
+- 兼容 MiniMax-M3 的 `<think>...</think>` 返回，App 只展示、复制和写入历史的最终正文。
+- 模拟器已验证：全新状态显示 MiniMax 配置 → 测试连接成功 → mock JD + 测试简历真实生成 122 字打招呼语 → 历史自动写入。
+- 验证截图：`test_artifacts/v3_builtin_key/05` 至 `08`；`dart analyze` 无问题，15 项 Flutter 测试全部通过，debug APK 构建成功。
+- `.env` 已被根目录和 `app/` 两层 `.gitignore` 忽略，未被 Git 跟踪；Key 未写入源码或测试报告。
 
 ## 五、常用命令
 
@@ -90,15 +71,14 @@ export JAVA_HOME=/Users/feng/development/java/jdk-17.0.19+10/Contents/Home
 
 ## 六、当前环境状态（交接时点）
 
-- **模拟器 emulator-5556 仍在后台运行**（Pixel_Test_API35，装着 23:24 的 APK），接续时可直接用或先 kill
-- emulator-5554 是环境预存的车机模拟器，与本项目无关，勿动
-- 最新 APK：`app/build/app/outputs/flutter-apk/app-debug.apk`（23:24 构建，MiniMax 注入未生效，需重打）
+- 项目模拟器 `emulator-5556` 已在验证完成后关闭。
+- `emulator-5554` 是环境预存的车机模拟器，与本项目无关，勿动。
+- 最新 APK：`app/build/app/outputs/flutter-apk/app-debug.apk`（00:28 构建，MiniMax 注入及真实生成已验证）。
 
 ## 七、已知限制 / 未覆盖项
 
-1. LLM 真实生成链路未验证过（就是当前卡点的任务）
-2. MediaProjection 授权每次 App 进程重启需重新点一次确认（系统限制）
-3. 招聘 App 页面若设 FLAG_SECURE 则截图黑屏（系统行为）
-4. OCR 偶发错别字（ML Kit 正常精度，JD 框可编辑兜底）
-5. 悬浮球授权成功后会自动截屏一次（v2 既有行为，用户可决定是否改为仅点球时截屏）
-6. iOS 版未开发（方案见 `方案规划.md`：Vision OCR + 分享扩展，无悬浮球）
+1. MediaProjection 授权每次 App 进程重启需重新点一次确认（系统限制）。
+2. 招聘 App 页面若设 FLAG_SECURE 则截图黑屏（系统行为）。
+3. OCR 偶发错别字（ML Kit 正常精度，JD 框可编辑兜底）。
+4. 悬浮球授权成功后会自动截屏一次（v2 既有行为，用户可决定是否改为仅点球时截屏）。
+5. iOS 版未开发（方案见 `方案规划.md`：Vision OCR + 分享扩展，无悬浮球）。

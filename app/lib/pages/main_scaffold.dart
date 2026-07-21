@@ -100,16 +100,20 @@ class _MainScaffoldState extends State<MainScaffold> {
     if (await svc.isOnboardingShown()) return;
     await svc.setOnboardingShown();
     if (!mounted) return;
+    final onboardingText = svc.hasBuiltinApiKey
+        ? '默认 LLM 已配置，可以直接开始：\n\n'
+              '① 到「简历」页添加你的简历\n\n'
+              '② 在招聘 App 截图岗位，分享给本 App，或在生成页选择截图\n\n'
+              '如需使用自己的接口，可到「设置」页修改。'
+        : '三步开始：\n\n'
+              '① 到「设置」页填入 API Key（支持 DeepSeek / Kimi / OpenAI 等）\n\n'
+              '② 到「简历」页添加你的简历\n\n'
+              '③ 在招聘 App 截图岗位，分享给本 App，或在生成页选择截图';
     showCupertinoDialog<void>(
       context: context,
       builder: (context) => CupertinoAlertDialog(
         title: const Text('欢迎使用打招呼助手'),
-        content: const Text(
-          '三步开始：\n\n'
-          '① 到「设置」页填入 API Key（支持 DeepSeek / Kimi / OpenAI 等）\n\n'
-          '② 到「简历」页添加你的简历\n\n'
-          '③ 在招聘 App 截图岗位，分享给本 App，或在生成页选择截图',
-        ),
+        content: Text(onboardingText),
         actions: [
           CupertinoDialogAction(
             onPressed: () => Navigator.of(context).pop(),
@@ -158,16 +162,20 @@ class _MainScaffoldState extends State<MainScaffold> {
         iconSize: 24,
         height: 50,
         items: const [
+          BottomNavigationBarItem(icon: Icon(CupertinoIcons.bolt), label: '生成'),
           BottomNavigationBarItem(
-              icon: Icon(CupertinoIcons.bolt), label: '生成'),
+            icon: Icon(CupertinoIcons.doc_text),
+            label: '简历',
+          ),
           BottomNavigationBarItem(
-              icon: Icon(CupertinoIcons.doc_text), label: '简历'),
+            icon: Icon(CupertinoIcons.square_stack_3d_up),
+            label: '模板',
+          ),
           BottomNavigationBarItem(
-              icon: Icon(CupertinoIcons.square_stack_3d_up), label: '模板'),
-          BottomNavigationBarItem(
-              icon: Icon(CupertinoIcons.clock), label: '历史'),
-          BottomNavigationBarItem(
-              icon: Icon(CupertinoIcons.gear), label: '设置'),
+            icon: Icon(CupertinoIcons.clock),
+            label: '历史',
+          ),
+          BottomNavigationBarItem(icon: Icon(CupertinoIcons.gear), label: '设置'),
         ],
       ),
     );

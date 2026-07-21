@@ -1,5 +1,16 @@
 import 'package:dio/dio.dart';
 
+/// 部分推理模型（如 MiniMax-M3）会把思考过程放在
+/// `<think>...</think>` 后再返回正文。App 只展示和复制最终答案。
+String normalizeLlmContent(String raw) {
+  return raw
+      .replaceFirst(
+        RegExp(r'^\s*<think>[\s\S]*?</think>\s*', caseSensitive: false),
+        '',
+      )
+      .trim();
+}
+
 /// LLM 调用异常，携带可读错误信息。
 class LlmException implements Exception {
   final String message;
@@ -16,15 +27,15 @@ class LlmService {
   static final LlmService instance = LlmService._();
 
   Dio _buildDio(String baseUrl) => Dio(
-        BaseOptions(
-          baseUrl: baseUrl.endsWith('/')
-              ? baseUrl.substring(0, baseUrl.length - 1)
-              : baseUrl,
-          connectTimeout: const Duration(seconds: 30),
-          receiveTimeout: const Duration(seconds: 30),
-          sendTimeout: const Duration(seconds: 30),
-        ),
-      );
+    BaseOptions(
+      baseUrl: baseUrl.endsWith('/')
+          ? baseUrl.substring(0, baseUrl.length - 1)
+          : baseUrl,
+      connectTimeout: const Duration(seconds: 30),
+      receiveTimeout: const Duration(seconds: 30),
+      sendTimeout: const Duration(seconds: 30),
+    ),
+  );
 
   /// 发送对话请求，返回助手消息文本。
   ///
@@ -38,16 +49,15 @@ class LlmService {
     try {
       final response = await _buildDio(baseUrl).post<Map<String, dynamic>>(
         '/chat/completions',
-        data: {
-          'model': model,
-          'messages': messages,
-          'temperature': 0.7,
-        },
+        data: {'model': model, 'messages': messages, 'temperature': 0.7},
         options: Options(headers: {'Authorization': 'Bearer $apiKey'}),
       );
       final data = response.data;
-      final content =
-          data?['choices']?[0]?['message']?['content']?.toString().trim();
+      final rawContent = data?['choices']?[0]?['message']?['content']
+          ?.toString();
+      final content = rawContent == null
+          ? null
+          : normalizeLlmContent(rawContent);
       if (content == null || content.isEmpty) {
         throw const LlmException('接口返回内容为空，请检查模型名称是否正确');
       }
@@ -70,7 +80,7 @@ class LlmService {
         apiKey: apiKey,
         model: model,
         messages: [
-          {'role': 'user', 'content': '你好，回复一个字即可'}
+          {'role': 'user', 'content': '你好，回复一个字即可'},
         ],
       );
       return null;
@@ -92,8 +102,7 @@ class LlmService {
     }
     final status = e.response?.statusCode;
     final body = e.response?.data?.toString() ?? '';
-    final snippet =
-        body.length > 200 ? '${body.substring(0, 200)}…' : body;
+    final snippet = body.length > 200 ? '${body.substring(0, 200)}…' : body;
     switch (status) {
       case 400:
         return '请求参数错误（HTTP 400）：$snippet';

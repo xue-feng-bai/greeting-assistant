@@ -22,6 +22,9 @@ class _SettingsPageState extends State<SettingsPage> {
   bool _obscureKey = true;
   bool _initialized = false;
 
+  /// Key 来自编译期内置（用户未手动保存）时：不回显明文，hint 显示已内置状态。
+  bool _keyIsBuiltin = false;
+
   /// 悬浮球开关显示状态（持久化开关 + 服务实际运行状态同步）。
   bool _floatingBallOn = false;
   bool _floatingBallBusy = false;
@@ -29,14 +32,29 @@ class _SettingsPageState extends State<SettingsPage> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (_initialized) return;
+    _initializeForm(context.read<SettingsProvider>());
+  }
+
+  /// SettingsProvider 是异步加载的；必须等它完成后再填表单，
+  /// 否则首帧的 DeepSeek 兜底值会覆盖稍后读到的编译期配置。
+  void _initializeForm(SettingsProvider settings) {
+    if (_initialized || !settings.loaded) return;
     _initialized = true;
-    final settings = context.read<SettingsProvider>();
     _baseUrlController.text = settings.baseUrl;
     _modelController.text = settings.model;
-    // 本地 App，直接回显已保存的 Key 方便修改
-    SettingsService.instance.getApiKey().then((key) {
-      if (mounted && key != null) _apiKeyController.text = key;
+    final svc = SettingsService.instance;
+    svc.hasUserApiKey().then((hasUser) async {
+      if (!mounted) return;
+      if (hasUser) {
+        // 本地 App，回显用户自己保存的 Key 方便修改
+        final key = await svc.getApiKey();
+        if (mounted && key != null) {
+          setState(() => _apiKeyController.text = key);
+        }
+      } else if (svc.hasBuiltinApiKey) {
+        // 编译期内置 Key：不明文回显，只提示已内置
+        setState(() => _keyIsBuiltin = true);
+      }
     });
     _syncFloatingBallState();
   }
@@ -136,6 +154,7 @@ class _SettingsPageState extends State<SettingsPage> {
   @override
   Widget build(BuildContext context) {
     final settings = context.watch<SettingsProvider>();
+    _initializeForm(settings);
     final testStatus = settings.testStatus;
 
     return IosPage(
@@ -155,16 +174,14 @@ class _SettingsPageState extends State<SettingsPage> {
             IosFieldRow(
               label: 'API Key',
               controller: _apiKeyController,
-              hint: '必填',
+              hint: _keyIsBuiltin ? '已内置，输入则以你输入的为准' : '必填',
               obscure: _obscureKey,
               suffix: GestureDetector(
                 onTap: () => setState(() => _obscureKey = !_obscureKey),
                 child: Padding(
                   padding: const EdgeInsets.all(6),
                   child: Icon(
-                    _obscureKey
-                        ? CupertinoIcons.eye_slash
-                        : CupertinoIcons.eye,
+                    _obscureKey ? CupertinoIcons.eye_slash : CupertinoIcons.eye,
                     size: 20,
                     color: Ios.label3(context),
                   ),
@@ -207,8 +224,11 @@ class _SettingsPageState extends State<SettingsPage> {
           IosGroup(
             children: [
               IosRow(
-                leading: Icon(CupertinoIcons.checkmark_circle_fill,
-                    color: Ios.green(context), size: 22),
+                leading: Icon(
+                  CupertinoIcons.checkmark_circle_fill,
+                  color: Ios.green(context),
+                  size: 22,
+                ),
                 title: '连接成功，可以开始生成',
               ),
             ],
@@ -218,8 +238,11 @@ class _SettingsPageState extends State<SettingsPage> {
           IosGroup(
             children: [
               IosRow(
-                leading: Icon(CupertinoIcons.xmark_circle_fill,
-                    color: Ios.red(context), size: 22),
+                leading: Icon(
+                  CupertinoIcons.xmark_circle_fill,
+                  color: Ios.red(context),
+                  size: 22,
+                ),
                 title: '连接失败',
                 subtitle: testStatus,
               ),

@@ -41,7 +41,7 @@ class GeneratePageState extends State<GeneratePage> {
   String? _usedResumeName;
   String? _usedStyleName;
 
-  /// 生成对话：system 为基础 prompt，后续 assistant/user 用于微调。
+  /// 生成对话：user 为基础 prompt，后续 assistant/user 用于微调。
   List<Map<String, String>> _messages = [];
 
   @override
@@ -134,9 +134,7 @@ class GeneratePageState extends State<GeneratePage> {
           resume: resume.content,
           extra: _extraController.text,
         );
-        _messages = [
-          {'role': 'system', 'content': prompt},
-        ];
+        _messages = buildInitialGreetingMessages(prompt);
         result = await _chat(settings, apiKey, _messages);
         _messages.add({'role': 'assistant', 'content': result});
       } else {
@@ -160,13 +158,13 @@ class GeneratePageState extends State<GeneratePage> {
       if (resume.id != null) resumes.markUsed(resume.id!);
       // 每次生成自动存历史
       await context.read<HistoryProvider>().add(
-            jdSummary: summarizeJd(jd),
-            resumeName: resume.name,
-            styleName: tweakInstruction == null
-                ? style.name
-                : '${style.name}（$tweakInstruction）',
-            result: result,
-          );
+        jdSummary: summarizeJd(jd),
+        resumeName: resume.name,
+        styleName: tweakInstruction == null
+            ? style.name
+            : '${style.name}（$tweakInstruction）',
+        result: result,
+      );
     } on LlmException catch (e) {
       if (!mounted) return;
       setState(() {
@@ -182,8 +180,11 @@ class GeneratePageState extends State<GeneratePage> {
     }
   }
 
-  Future<String> _chat(SettingsProvider settings, String apiKey,
-      List<Map<String, String>> messages) {
+  Future<String> _chat(
+    SettingsProvider settings,
+    String apiKey,
+    List<Map<String, String>> messages,
+  ) {
     return LlmService.instance.chat(
       baseUrl: settings.baseUrl,
       apiKey: apiKey,
@@ -210,15 +211,14 @@ class GeneratePageState extends State<GeneratePage> {
         _generating = false;
       });
       final resumes = context.read<ResumeProvider>();
-      final resume =
-          resumes.byId(_selectedResumeId) ?? resumes.defaultResume;
+      final resume = resumes.byId(_selectedResumeId) ?? resumes.defaultResume;
       final style = context.read<TemplateProvider>().resolve(_templateKey);
       await context.read<HistoryProvider>().add(
-            jdSummary: summarizeJd(_jdController.text),
-            resumeName: resume?.name ?? '未知简历',
-            styleName: style.name,
-            result: result,
-          );
+        jdSummary: summarizeJd(_jdController.text),
+        resumeName: resume?.name ?? '未知简历',
+        styleName: style.name,
+        result: result,
+      );
     } on LlmException catch (e) {
       if (!mounted) return;
       setState(() {
@@ -301,8 +301,11 @@ class GeneratePageState extends State<GeneratePage> {
           IosGroup(
             children: [
               IosRow(
-                leading: Icon(CupertinoIcons.exclamationmark_triangle_fill,
-                    color: Ios.orange(context), size: 22),
+                leading: Icon(
+                  CupertinoIcons.exclamationmark_triangle_fill,
+                  color: Ios.orange(context),
+                  size: 22,
+                ),
                 title: '尚未配置 API Key',
                 subtitle: '到「设置」页填写后才能生成',
               ),
@@ -318,10 +321,7 @@ class GeneratePageState extends State<GeneratePage> {
         ),
         if (_imagePath != null) ...[
           const SizedBox(height: 8),
-          Text(
-            '已选择图片，可直接分享截图到本 App',
-            style: Ios.footnote(context),
-          ),
+          Text('已选择图片，可直接分享截图到本 App', style: Ios.footnote(context)),
         ],
         if (_ocrRunning)
           const Padding(
@@ -361,14 +361,18 @@ class GeneratePageState extends State<GeneratePage> {
                   Flexible(
                     child: Text(
                       effectiveResume?.name ?? '未选择',
-                      style: Ios.body(context)
-                          .copyWith(color: Ios.label2(context)),
+                      style: Ios.body(
+                        context,
+                      ).copyWith(color: Ios.label2(context)),
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
                   const SizedBox(width: 4),
-                  Icon(CupertinoIcons.chevron_up_chevron_down,
-                      size: 14, color: Ios.label3(context)),
+                  Icon(
+                    CupertinoIcons.chevron_up_chevron_down,
+                    size: 14,
+                    color: Ios.label3(context),
+                  ),
                 ],
               ),
             ),
@@ -381,14 +385,18 @@ class GeneratePageState extends State<GeneratePage> {
                   Flexible(
                     child: Text(
                       effectiveTemplate.name,
-                      style: Ios.body(context)
-                          .copyWith(color: Ios.label2(context)),
+                      style: Ios.body(
+                        context,
+                      ).copyWith(color: Ios.label2(context)),
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
                   const SizedBox(width: 4),
-                  Icon(CupertinoIcons.chevron_up_chevron_down,
-                      size: 14, color: Ios.label3(context)),
+                  Icon(
+                    CupertinoIcons.chevron_up_chevron_down,
+                    size: 14,
+                    color: Ios.label3(context),
+                  ),
                 ],
               ),
             ),
@@ -421,8 +429,11 @@ class GeneratePageState extends State<GeneratePage> {
           IosGroup(
             children: [
               IosRow(
-                leading: Icon(CupertinoIcons.exclamationmark_circle_fill,
-                    color: Ios.red(context), size: 22),
+                leading: Icon(
+                  CupertinoIcons.exclamationmark_circle_fill,
+                  color: Ios.red(context),
+                  size: 22,
+                ),
                 title: '生成失败',
                 subtitle: _genError!,
               ),
@@ -496,13 +507,13 @@ class _ResultCard extends StatelessWidget {
             children: [
               IosChip(label: '复制', onPressed: onCopy),
               IosChip(
-                  label: '重新生成',
-                  onPressed: generating ? null : onRegenerate),
+                label: '重新生成',
+                onPressed: generating ? null : onRegenerate,
+              ),
               for (final instruction in kTweakInstructions)
                 IosChip(
                   label: instruction,
-                  onPressed:
-                      generating ? null : () => onTweak(instruction),
+                  onPressed: generating ? null : () => onTweak(instruction),
                 ),
             ],
           ),

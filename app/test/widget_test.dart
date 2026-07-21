@@ -31,6 +31,13 @@ void main() {
     expect(prompt, isNot(contains('补充要求')));
   });
 
+  test('初次生成使用非空 user 消息', () {
+    final messages = buildInitialGreetingMessages('请生成打招呼语');
+    expect(messages, hasLength(1));
+    expect(messages.single['role'], 'user');
+    expect(messages.single['content'], '请生成打招呼语');
+  });
+
   test('自定义模板含 {jd}/{resume} 时作为完整模板替换', () {
     final prompt = buildGreetingPrompt(
       styleContent: '请根据 {jd} 和 {resume} 写一段幽默的打招呼语',
