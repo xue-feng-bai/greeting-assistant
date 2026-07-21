@@ -1,6 +1,6 @@
 # 交接文档（Handover）— 打招呼助手
 
-> 更新时间：2026-07-22 00:28
+> 更新时间：2026-07-22 01:18
 > 本文档记录项目当前状态、已完成工作、遗留问题和下一步操作，供随时接续开发使用。
 
 ---
@@ -41,7 +41,18 @@
 
 **测试证据截图**：`test_artifacts/`（已随 git 提交）
 
-## 四、最新完成：编译期内置 MiniMax 配置
+## 四、2.0 版本（`codex/v2.0`）
+
+- 悬浮球点击后展开「截当前屏 / 长截屏」；长截屏时用户正常滑动页面，点红色「完成」后自动回到 App。
+- 长截屏不使用无障碍服务，避免敏感权限和招聘平台风控；最多采样 20 屏，由用户明确点击完成。
+- Flutter 侧逐屏 OCR，自动去除相邻屏重叠文本后填入 JD；悬浮球回到本 App 后自动隐藏。
+- 模板页拆分为「表达风格 / 系统提示词」；内置「智能匹配（推荐）」提示词，支持新建、编辑、删除自定义提示词，选中后持久记忆。
+- 生成改为真实的 `system + user` 消息，一次返回两个差异版本，可分别复制，并支持重新生成两版和快捷微调。
+- 数据库升级至 v2，新增 `system_prompts` 表；App 版本号升级为 `2.0.0+2`。
+- 验证：`dart analyze` 0 问题；20 项 Flutter 测试全部通过；Android 15 模拟器完成长截屏 → 多屏 OCR → 自动回到生成页闭环；MiniMax 真实生成返回两个版本；debug APK 构建成功。
+- 验收截图：`test_artifacts/v2_0/`；交互审视原始截图：`test_artifacts/v2_audit_current/`。
+
+## 五、编译期内置 MiniMax 配置
 
 - `build_apk.sh` 从根目录 `.env` 读取 `LLM_API_KEY` / `LLM_BASE_URL` / `LLM_MODEL`，检查三项均非空后通过 `--dart-define` 注入；构建日志只显示非敏感的 URL 和模型。
 - 用户手动配置优先，否则回落到内置 MiniMax 配置；设置页 Key 仅显示「已内置」，不回显明文。
@@ -52,7 +63,7 @@
 - 验证截图：`test_artifacts/v3_builtin_key/05` 至 `08`；`dart analyze` 无问题，15 项 Flutter 测试全部通过，debug APK 构建成功。
 - `.env` 已被根目录和 `app/` 两层 `.gitignore` 忽略，未被 Git 跟踪；Key 未写入源码或测试报告。
 
-## 五、常用命令
+## 六、常用命令
 
 ```bash
 # 构建（带内置配置）
@@ -69,13 +80,13 @@ export JAVA_HOME=/Users/feng/development/java/jdk-17.0.19+10/Contents/Home
 ~/Library/Android/sdk/platform-tools/adb -s emulator-5556 emu kill
 ```
 
-## 六、当前环境状态（交接时点）
+## 七、当前环境状态（交接时点）
 
 - 项目模拟器 `emulator-5556` 已在验证完成后关闭。
 - `emulator-5554` 是环境预存的车机模拟器，与本项目无关，勿动。
 - 最新 APK：`app/build/app/outputs/flutter-apk/app-debug.apk`（00:28 构建，MiniMax 注入及真实生成已验证）。
 
-## 七、已知限制 / 未覆盖项
+## 八、已知限制 / 未覆盖项
 
 1. MediaProjection 授权每次 App 进程重启需重新点一次确认（系统限制）。
 2. 招聘 App 页面若设 FLAG_SECURE 则截图黑屏（系统行为）。

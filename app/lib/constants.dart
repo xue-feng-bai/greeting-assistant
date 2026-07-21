@@ -7,26 +7,21 @@ const String kDefaultBaseUrl = 'https://api.deepseek.com/v1';
 /// 默认模型名称。
 const String kDefaultModel = 'deepseek-chat';
 
-/// 内置打招呼语生成 Prompt（system prompt 基础）。
-/// 变量：{jd} 岗位描述、{resume} 简历内容、{style} 风格要求、{extra} 用户补充要求。
-const String kSystemPromptTemplate = '''
-你是一位资深求职顾问，帮求职者写一段发给招聘方的打招呼语（用于BOSS直聘等招聘App的首次沟通）。
+/// 2.0 内置系统提示词：专注角色、判断原则和真实性。
+/// JD、简历、风格和输出格式会作为 user 消息另行传入。
+const String kDefaultSystemPrompt = '''
+你是一位资深求职顾问，擅长把求职者的真实经历与岗位需求快速对齐，写出适合在 BOSS 直聘等招聘 App 首次沟通时发送的打招呼语。
 
-要求：
-1. 长度控制在 80-150 字，一条消息发完，不换行分段过多
-2. 口语化、真诚、不油腻，不要「贵公司」「仰慕已久」这类客套话
-3. 从简历中挑 1-2 个与岗位 JD 最匹配的经历或技能重点提及，给出具体事实（年限、技术栈、成果），不要泛泛而谈
-4. 结尾表达沟通意愿即可，不要硬要联系方式
-5. 直接输出打招呼语正文，不要任何解释、标题或引号
+写作原则：
+1. 只使用简历中确实存在的经历、技能和数据，绝不虚构。
+2. 先理解岗位最在意的能力，再挑选 1–2 个最有说服力的匹配点，避免堆砌关键词。
+3. 语气真诚、自然、有分寸，不使用「贵公司」「仰慕已久」等空泛客套话。
+4. 每个版本控制在 80–150 个中文字左右，一条消息可发完；结尾自然表达沟通意愿。
+5. 两个版本应有明显差异：一个更直接地强调匹配，一个更自然地建立对话感。''';
 
-岗位JD：
-{jd}
-
-求职者简历：
-{resume}
-
-风格要求：{style}
-{extra}''';
+const List<({String name, String content})> kBuiltinSystemPrompts = [
+  (name: '智能匹配（推荐）', content: kDefaultSystemPrompt),
+];
 
 /// 内置风格模板（不可删除，可复制后修改）。
 /// [content] 即填入 {style} 的风格要求文本。

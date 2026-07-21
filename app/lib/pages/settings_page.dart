@@ -105,7 +105,7 @@ class _SettingsPageState extends State<SettingsPage> {
         await svc.setFloatingBallEnabled(true);
         if (mounted) {
           setState(() => _floatingBallOn = true);
-          _toast('悬浮球已开启，去招聘 App 点击小球即可截屏');
+          _toast('悬浮球已开启，点击小球可选截屏或长截屏');
         }
       } else {
         if (mounted) _toast('已取消截屏授权，悬浮球未开启');
@@ -253,12 +253,12 @@ class _SettingsPageState extends State<SettingsPage> {
         IosGroup(
           header: '悬浮球（Android）',
           footer:
-              '开启后屏幕上会出现一个可拖动的悬浮球。在招聘 App 浏览岗位时点击小球即可自动截屏并识别 JD，无需手动截图分享。'
+              '开启后屏幕上会出现一个可拖动的悬浮球。点击可选「截当前屏」或「长截屏」；长截屏时正常向下滑动岗位页，再点红色「完成」，就会自动回到本 App 识别。'
               '需要授予「显示在其他应用上层」权限；每次开启需确认一次截屏授权（系统要求）。',
           children: [
             IosRow(
               title: '开启悬浮球',
-              subtitle: _floatingBallOn ? '运行中，点击小球截屏' : '已关闭',
+              subtitle: _floatingBallOn ? '运行中，点击小球选择截屏方式' : '已关闭',
               trailing: CupertinoSwitch(
                 value: _floatingBallOn,
                 activeTrackColor: Ios.green(context),

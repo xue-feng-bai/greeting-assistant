@@ -23,11 +23,27 @@ class MainActivity : FlutterActivity() {
     companion object {
         private const val CHANNEL = "dev.feng.greeting/floating_ball"
         private const val REQUEST_PROJECTION = 4001
+
+        @Volatile
+        var isVisible: Boolean = false
+            private set
     }
 
     private var methodChannel: MethodChannel? = null
     private var pendingStartResult: MethodChannel.Result? = null
-    private var pendingScreenshotPath: String? = null
+    private var pendingScreenshotPaths: List<String> = emptyList()
+
+    override fun onResume() {
+        super.onResume()
+        isVisible = true
+        FloatingBallService.setHostAppVisible(true)
+    }
+
+    override fun onPause() {
+        isVisible = false
+        FloatingBallService.setHostAppVisible(false)
+        super.onPause()
+    }
 
     /** MediaProjection 截屏授权结果回调（FlutterActivity 非 ComponentActivity，用传统方式）。 */
     @Deprecated("Deprecated in Java")
@@ -74,9 +90,9 @@ class MainActivity : FlutterActivity() {
                 "isFloatingBallRunning" ->
                     result.success(FloatingBallService.isRunning)
 
-                "consumePendingScreenshot" -> {
-                    result.success(pendingScreenshotPath)
-                    pendingScreenshotPath = null
+                "consumePendingScreenshots" -> {
+                    result.success(pendingScreenshotPaths)
+                    pendingScreenshotPaths = emptyList()
                 }
 
                 else -> result.notImplemented()
@@ -93,13 +109,18 @@ class MainActivity : FlutterActivity() {
 
     /** 处理悬浮球服务发来的截图路径，转发给 Flutter 侧。 */
     private fun handleCaptureIntent(intent: Intent) {
-        val path = intent.getStringExtra(FloatingBallService.EXTRA_SCREENSHOT_PATH) ?: return
+        val paths = intent.getStringArrayListExtra(
+            FloatingBallService.EXTRA_SCREENSHOT_PATHS
+        )?.toList() ?: intent.getStringExtra(
+            FloatingBallService.EXTRA_SCREENSHOT_PATH
+        )?.let(::listOf) ?: return
         intent.removeExtra(FloatingBallService.EXTRA_SCREENSHOT_PATH)
+        intent.removeExtra(FloatingBallService.EXTRA_SCREENSHOT_PATHS)
         val channel = methodChannel
         if (channel != null) {
-            channel.invokeMethod("onScreenshot", path)
+            channel.invokeMethod("onScreenshots", paths)
         } else {
-            pendingScreenshotPath = path
+            pendingScreenshotPaths = paths
         }
     }
 

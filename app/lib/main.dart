@@ -6,6 +6,7 @@ import 'pages/main_scaffold.dart';
 import 'providers/history_provider.dart';
 import 'providers/resume_provider.dart';
 import 'providers/settings_provider.dart';
+import 'providers/system_prompt_provider.dart';
 import 'providers/template_provider.dart';
 import 'ui/ios.dart';
 
@@ -23,8 +24,9 @@ class GreetingAssistantApp extends StatelessWidget {
     return ThemeData(
       useMaterial3: true,
       brightness: brightness,
-      scaffoldBackgroundColor:
-          isDark ? CupertinoColors.black : const Color(0xFFF2F2F7),
+      scaffoldBackgroundColor: isDark
+          ? CupertinoColors.black
+          : const Color(0xFFF2F2F7),
       splashFactory: NoSplash.splashFactory,
       highlightColor: Colors.transparent,
       colorScheme: ColorScheme(
@@ -41,8 +43,9 @@ class GreetingAssistantApp extends StatelessWidget {
       cupertinoOverrideTheme: CupertinoThemeData(
         brightness: brightness,
         primaryColor: accent,
-        scaffoldBackgroundColor:
-            isDark ? CupertinoColors.black : const Color(0xFFF2F2F7),
+        scaffoldBackgroundColor: isDark
+            ? CupertinoColors.black
+            : const Color(0xFFF2F2F7),
         barBackgroundColor: isDark
             ? const Color(0xF01C1C1E)
             : const Color(0xF0FFFFFF),
@@ -64,6 +67,7 @@ class GreetingAssistantApp extends StatelessWidget {
         ChangeNotifierProvider(create: (_) => SettingsProvider()..load()),
         ChangeNotifierProvider(create: (_) => ResumeProvider()..load()),
         ChangeNotifierProvider(create: (_) => TemplateProvider()..load()),
+        ChangeNotifierProvider(create: (_) => SystemPromptProvider()..load()),
         ChangeNotifierProvider(create: (_) => HistoryProvider()..load()),
       ],
       child: MaterialApp(

@@ -31,9 +31,11 @@ class _TemplateEditPageState extends State<TemplateEditPage> {
   void initState() {
     super.initState();
     _nameController = TextEditingController(
-        text: widget.template?.name ?? widget.initialName ?? '');
+      text: widget.template?.name ?? widget.initialName ?? '',
+    );
     _contentController = TextEditingController(
-        text: widget.template?.content ?? widget.initialContent ?? '');
+      text: widget.template?.content ?? widget.initialContent ?? '',
+    );
   }
 
   @override
@@ -70,9 +72,13 @@ class _TemplateEditPageState extends State<TemplateEditPage> {
           padding: EdgeInsets.zero,
           minimumSize: Size.zero,
           onPressed: _save,
-          child: Text('保存',
-              style: TextStyle(
-                  color: Ios.accent(context), fontWeight: FontWeight.w600)),
+          child: Text(
+            '保存',
+            style: TextStyle(
+              color: Ios.accent(context),
+              fontWeight: FontWeight.w600,
+            ),
+          ),
         ),
       ),
       child: Material(
@@ -81,10 +87,7 @@ class _TemplateEditPageState extends State<TemplateEditPage> {
           child: ListView(
             padding: const EdgeInsets.all(16),
             children: [
-              IosTextField(
-                controller: _nameController,
-                hint: '模板名称',
-              ),
+              IosTextField(controller: _nameController, hint: '模板名称'),
               const SizedBox(height: 12),
               Container(
                 padding: const EdgeInsets.all(12),
@@ -93,9 +96,8 @@ class _TemplateEditPageState extends State<TemplateEditPage> {
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: Text(
-                  '用法说明：\n'
-                  '• 只写风格要求（如「幽默一点」）：会填入内置 Prompt 的风格位\n'
-                  '• 写完整 Prompt：可用变量 {jd}（岗位描述）、{resume}（简历内容）、{extra}（补充要求），将完全替换内置 Prompt',
+                  '这里只定义语气和表达方式，例如「简洁专业、少用套话、像真人聊天」。'
+                  '如果想改变 AI 的角色或判断标准，请到「系统提示词」分页设置。',
                   style: Ios.footnote(context),
                 ),
               ),

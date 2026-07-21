@@ -25,6 +25,7 @@ class SettingsService {
   static const _kModel = 'model';
   static const _kLastResumeId = 'last_resume_id';
   static const _kOnboardingShown = 'onboarding_shown';
+  static const _kSelectedSystemPrompt = 'selected_system_prompt';
 
   /// 编译期内置配置（--dart-define=LLM_API_KEY / LLM_BASE_URL / LLM_MODEL）。
   static const String _builtinApiKey = String.fromEnvironment(
@@ -100,6 +101,18 @@ class SettingsService {
 
   Future<void> setOnboardingShown() async =>
       (await SharedPreferences.getInstance()).setBool(_kOnboardingShown, true);
+
+  Future<String> getSelectedSystemPromptKey() async =>
+      (await SharedPreferences.getInstance()).getString(
+        _kSelectedSystemPrompt,
+      ) ??
+      'builtin_0';
+
+  Future<void> setSelectedSystemPromptKey(String key) async =>
+      (await SharedPreferences.getInstance()).setString(
+        _kSelectedSystemPrompt,
+        key,
+      );
 
   // ---------- 悬浮球 ----------
 

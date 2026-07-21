@@ -40,8 +40,8 @@ class _MainScaffoldState extends State<MainScaffold> {
     final channel = FloatingBallChannel.instance;
     channel.setScreenshotHandler(_routeImageToGenerate);
     try {
-      final pending = await channel.consumePendingScreenshot();
-      if (pending != null) {
+      final pending = await channel.consumePendingScreenshots();
+      if (pending.isNotEmpty) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           _routeImageToGenerate(pending);
         });
@@ -58,11 +58,11 @@ class _MainScaffoldState extends State<MainScaffold> {
   }
 
   /// 把图片路径送进生成页 OCR 流程（分享与悬浮球共用）。
-  void _routeImageToGenerate(String path) {
+  void _routeImageToGenerate(List<String> paths) {
     if (!mounted) return;
     setState(() => _index = 0);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      _generateKey.currentState?.handleSharedImage(path);
+      _generateKey.currentState?.handleSharedImages(paths);
     });
   }
 
@@ -88,7 +88,7 @@ class _MainScaffoldState extends State<MainScaffold> {
       if (attachment != null &&
           path != null &&
           attachment.type == SharedAttachmentType.image) {
-        _routeImageToGenerate(path);
+        _routeImageToGenerate([path]);
         return;
       }
     }

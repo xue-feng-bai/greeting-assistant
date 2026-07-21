@@ -8,6 +8,7 @@ import '../constants.dart';
 import '../providers/history_provider.dart';
 import '../providers/resume_provider.dart';
 import '../providers/settings_provider.dart';
+import '../providers/system_prompt_provider.dart';
 import '../providers/template_provider.dart';
 import '../services/llm_service.dart';
 import '../services/ocr_service.dart';
@@ -28,21 +29,33 @@ class GeneratePageState extends State<GeneratePage> {
   final _extraController = TextEditingController();
   final _picker = ImagePicker();
 
-  String? _imagePath;
+  List<String> _imagePaths = [];
+  int _captureFrameCount = 0;
   bool _ocrRunning = false;
   String? _ocrHint;
+  bool _ocrHintIsSuccess = false;
 
   String _templateKey = 'builtin_0';
+  String _systemPromptKey = 'builtin_0';
   int? _selectedResumeId; // null 表示跟随「最近使用」
 
   bool _generating = false;
-  String? _result;
+  List<String> _results = [];
   String? _genError;
   String? _usedResumeName;
   String? _usedStyleName;
+  String? _usedSystemPromptName;
 
   /// 生成对话：user 为基础 prompt，后续 assistant/user 用于微调。
   List<Map<String, String>> _messages = [];
+
+  @override
+  void initState() {
+    super.initState();
+    SettingsService.instance.getSelectedSystemPromptKey().then((key) {
+      if (mounted) setState(() => _systemPromptKey = key);
+    });
+  }
 
   @override
   void dispose() {
@@ -51,30 +64,38 @@ class GeneratePageState extends State<GeneratePage> {
     super.dispose();
   }
 
-  /// 供主框架调用：处理系统分享来的截图。
-  void handleSharedImage(String path) {
-    setState(() => _imagePath = path);
-    _runOcr(path);
+  /// 供主框架调用：处理系统分享或悬浮球传来的一张/多张截图。
+  void handleSharedImages(List<String> paths) {
+    if (paths.isEmpty) return;
+    setState(() {
+      _imagePaths = paths;
+      _captureFrameCount = paths.length;
+    });
+    _runOcr(paths);
   }
 
   Future<void> _pickImage() async {
     try {
       final picked = await _picker.pickImage(source: ImageSource.gallery);
       if (picked == null) return;
-      setState(() => _imagePath = picked.path);
-      await _runOcr(picked.path);
+      setState(() {
+        _imagePaths = [picked.path];
+        _captureFrameCount = 1;
+      });
+      await _runOcr([picked.path]);
     } catch (e) {
       _toast('选择图片失败：$e');
     }
   }
 
-  Future<void> _runOcr(String path) async {
+  Future<void> _runOcr(List<String> paths) async {
     setState(() {
       _ocrRunning = true;
       _ocrHint = null;
+      _ocrHintIsSuccess = false;
     });
     try {
-      final text = await OcrService.instance.recognize(path);
+      final text = await OcrService.instance.recognizeMany(paths);
       if (!mounted) return;
       setState(() {
         _ocrRunning = false;
@@ -82,7 +103,10 @@ class GeneratePageState extends State<GeneratePage> {
           _ocrHint = '未识别到有效文字，请重新截图或手动粘贴 JD';
         } else {
           _jdController.text = text;
-          _ocrHint = null;
+          _ocrHint = paths.length > 1
+              ? '长截图识别完成，已合并 ${paths.length} 屏内容'
+              : null;
+          _ocrHintIsSuccess = paths.length > 1;
         }
       });
     } catch (e) {
@@ -90,6 +114,7 @@ class GeneratePageState extends State<GeneratePage> {
       setState(() {
         _ocrRunning = false;
         _ocrHint = 'OCR 识别失败（$e），请重新截图或手动粘贴 JD';
+        _ocrHintIsSuccess = false;
       });
     }
   }
@@ -117,6 +142,9 @@ class GeneratePageState extends State<GeneratePage> {
 
     final templates = context.read<TemplateProvider>();
     final style = templates.resolve(_templateKey);
+    final systemPrompt = context.read<SystemPromptProvider>().resolve(
+      _systemPromptKey,
+    );
 
     setState(() {
       _generating = true;
@@ -125,7 +153,7 @@ class GeneratePageState extends State<GeneratePage> {
 
     try {
       final apiKey = await SettingsService.instance.getApiKey() ?? '';
-      String result;
+      List<String> variants;
       if (tweakInstruction == null) {
         // 首次生成 / 重新生成：重建对话
         final prompt = buildGreetingPrompt(
@@ -134,25 +162,31 @@ class GeneratePageState extends State<GeneratePage> {
           resume: resume.content,
           extra: _extraController.text,
         );
-        _messages = buildInitialGreetingMessages(prompt);
-        result = await _chat(settings, apiKey, _messages);
-        _messages.add({'role': 'assistant', 'content': result});
+        _messages = buildInitialGreetingMessages(
+          systemPrompt: systemPrompt.content,
+          userPrompt: prompt,
+        );
+        variants = await _requestVariants(settings, apiKey);
       } else {
-        if (_messages.isEmpty) return;
+        if (_messages.isEmpty) {
+          setState(() => _generating = false);
+          return;
+        }
         _messages.add({
           'role': 'user',
-          'content': '$tweakInstruction，直接输出修改后的打招呼语正文，不要解释',
+          'content':
+              '$tweakInstruction。请仍然输出两个明显不同的版本，严格使用两个 <variant>...</variant>，不要解释。',
         });
-        result = await _chat(settings, apiKey, _messages);
-        _messages.add({'role': 'assistant', 'content': result});
+        variants = await _requestVariants(settings, apiKey);
       }
 
       if (!mounted) return;
       setState(() {
-        _result = result;
+        _results = variants;
         _generating = false;
         _usedResumeName = resume.name;
         _usedStyleName = style.name;
+        _usedSystemPromptName = systemPrompt.name;
       });
       // 记录最近使用的简历
       if (resume.id != null) resumes.markUsed(resume.id!);
@@ -161,9 +195,9 @@ class GeneratePageState extends State<GeneratePage> {
         jdSummary: summarizeJd(jd),
         resumeName: resume.name,
         styleName: tweakInstruction == null
-            ? style.name
-            : '${style.name}（$tweakInstruction）',
-        result: result,
+            ? '${style.name} · ${systemPrompt.name}'
+            : '${style.name} · ${systemPrompt.name}（$tweakInstruction）',
+        result: formatGreetingVariants(variants),
       );
     } on LlmException catch (e) {
       if (!mounted) return;
@@ -193,6 +227,29 @@ class GeneratePageState extends State<GeneratePage> {
     );
   }
 
+  /// 要求模型一次返回两版；如果模型未遵守格式，自动补请第二版。
+  Future<List<String>> _requestVariants(
+    SettingsProvider settings,
+    String apiKey,
+  ) async {
+    final raw = await _chat(settings, apiKey, _messages);
+    _messages.add({'role': 'assistant', 'content': raw});
+    final firstPass = parseGreetingVariants(raw);
+    if (firstPass.length >= 2) return firstPass.take(2).toList();
+
+    _messages.add({
+      'role': 'user',
+      'content': '请再补充一个与上一版角度明显不同的打招呼语，只输出 <variant>正文</variant>。',
+    });
+    final fallbackRaw = await _chat(settings, apiKey, _messages);
+    _messages.add({'role': 'assistant', 'content': fallbackRaw});
+    final fallback = parseGreetingVariants(fallbackRaw);
+    return [
+      if (firstPass.isNotEmpty) firstPass.first,
+      if (fallback.isNotEmpty) fallback.first else fallbackRaw.trim(),
+    ].where((item) => item.isNotEmpty).take(2).toList();
+  }
+
   /// 失败重试：直接重发当前对话（不追加新消息）。
   Future<void> _retryLast() async {
     if (_generating || _messages.isEmpty) return;
@@ -203,11 +260,10 @@ class GeneratePageState extends State<GeneratePage> {
     });
     try {
       final apiKey = await SettingsService.instance.getApiKey() ?? '';
-      final result = await _chat(settings, apiKey, _messages);
-      _messages.add({'role': 'assistant', 'content': result});
+      final variants = await _requestVariants(settings, apiKey);
       if (!mounted) return;
       setState(() {
-        _result = result;
+        _results = variants;
         _generating = false;
       });
       final resumes = context.read<ResumeProvider>();
@@ -217,7 +273,7 @@ class GeneratePageState extends State<GeneratePage> {
         jdSummary: summarizeJd(_jdController.text),
         resumeName: resume?.name ?? '未知简历',
         styleName: style.name,
-        result: result,
+        result: formatGreetingVariants(variants),
       );
     } on LlmException catch (e) {
       if (!mounted) return;
@@ -234,9 +290,7 @@ class GeneratePageState extends State<GeneratePage> {
     }
   }
 
-  Future<void> _copyResult() async {
-    final text = _result;
-    if (text == null) return;
+  Future<void> _copyResult(String text) async {
     await Clipboard.setData(ClipboardData(text: text));
     _toast('已复制，去招聘 App 粘贴吧');
   }
@@ -283,16 +337,36 @@ class GeneratePageState extends State<GeneratePage> {
     if (value != null) setState(() => _templateKey = value);
   }
 
+  /// 选择系统提示词；选中后持久化，后续默认继续使用。
+  Future<void> _pickSystemPrompt() async {
+    final prompts = context.read<SystemPromptProvider>();
+    final value = await showIosActionSheet<String>(
+      context,
+      title: '系统提示词',
+      actions: [
+        for (var i = 0; i < prompts.builtinCount; i++)
+          IosSheetAction(value: 'builtin_$i', label: prompts.builtinName(i)),
+        for (final prompt in prompts.customs)
+          IosSheetAction(value: 'custom_${prompt.id}', label: prompt.name),
+      ],
+    );
+    if (value == null) return;
+    await SettingsService.instance.setSelectedSystemPromptKey(value);
+    if (mounted) setState(() => _systemPromptKey = value);
+  }
+
   @override
   Widget build(BuildContext context) {
     final settings = context.watch<SettingsProvider>();
     final resumes = context.watch<ResumeProvider>();
     final templates = context.watch<TemplateProvider>();
+    final systemPrompts = context.watch<SystemPromptProvider>();
 
     // 默认简历：未手动选择时跟随「最近使用」
     final effectiveResume =
         resumes.byId(_selectedResumeId) ?? resumes.defaultResume;
     final effectiveTemplate = templates.resolve(_templateKey);
+    final effectiveSystemPrompt = systemPrompts.resolve(_systemPromptKey);
 
     return IosPage(
       title: '打招呼助手',
@@ -314,14 +388,19 @@ class GeneratePageState extends State<GeneratePage> {
           const SizedBox(height: 16),
         ],
         IosButton(
-          label: '选择截图',
+          label: '选择截图或长截图',
           icon: CupertinoIcons.photo,
           style: IosButtonStyle.tinted,
           onPressed: _ocrRunning ? null : _pickImage,
         ),
-        if (_imagePath != null) ...[
+        if (_imagePaths.isNotEmpty) ...[
           const SizedBox(height: 8),
-          Text('已选择图片，可直接分享截图到本 App', style: Ios.footnote(context)),
+          Text(
+            _captureFrameCount > 1
+                ? '已接收长截图（$_captureFrameCount 屏）'
+                : '已选择截图，也可直接分享截图到本 App',
+            style: Ios.footnote(context),
+          ),
         ],
         if (_ocrRunning)
           const Padding(
@@ -339,7 +418,11 @@ class GeneratePageState extends State<GeneratePage> {
             padding: const EdgeInsets.only(top: 8),
             child: Text(
               _ocrHint!,
-              style: Ios.footnote(context).copyWith(color: Ios.red(context)),
+              style: Ios.footnote(context).copyWith(
+                color: _ocrHintIsSuccess
+                    ? Ios.green(context)
+                    : Ios.red(context),
+              ),
             ),
           ),
         const SizedBox(height: 12),
@@ -400,6 +483,31 @@ class GeneratePageState extends State<GeneratePage> {
                 ],
               ),
             ),
+            IosRow(
+              title: '系统提示词',
+              onTap: _pickSystemPrompt,
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 170),
+                    child: Text(
+                      effectiveSystemPrompt.name,
+                      style: Ios.body(
+                        context,
+                      ).copyWith(color: Ios.label2(context)),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  Icon(
+                    CupertinoIcons.chevron_up_chevron_down,
+                    size: 14,
+                    color: Ios.label3(context),
+                  ),
+                ],
+              ),
+            ),
           ],
         ),
         if (resumes.resumes.isEmpty && resumes.loaded)
@@ -417,7 +525,7 @@ class GeneratePageState extends State<GeneratePage> {
         ),
         const SizedBox(height: 16),
         IosButton(
-          label: _generating ? '生成中' : '生成打招呼语',
+          label: _generating ? '生成中' : '生成两个版本',
           icon: _generating ? null : CupertinoIcons.sparkles,
           loading: _generating,
           onPressed: (_generating || !settings.hasApiKey)
@@ -445,14 +553,29 @@ class GeneratePageState extends State<GeneratePage> {
             ],
           ),
         ],
-        if (_result != null) ...[
+        if (_results.isNotEmpty) ...[
           const SizedBox(height: 16),
-          _ResultCard(
-            result: _result!,
-            resumeName: _usedResumeName ?? '',
-            styleName: _usedStyleName ?? '',
+          IosGroup(
+            header: '生成结果 · ${_results.length} 个版本',
+            children: [
+              IosRow(
+                title: '简历：${_usedResumeName ?? ''}',
+                subtitle:
+                    '风格：${_usedStyleName ?? ''} · 提示词：${_usedSystemPromptName ?? ''}',
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          for (var i = 0; i < _results.length; i++) ...[
+            _VariantCard(
+              index: i,
+              result: _results[i],
+              onCopy: () => _copyResult(_results[i]),
+            ),
+            const SizedBox(height: 12),
+          ],
+          _ResultActions(
             generating: _generating,
-            onCopy: _copyResult,
             onRegenerate: () => _generate(),
             onTweak: (instruction) => _generate(tweakInstruction: instruction),
           ),
@@ -462,62 +585,64 @@ class GeneratePageState extends State<GeneratePage> {
   }
 }
 
-/// 生成结果卡片：复制 / 重新生成 / 快捷微调。
-class _ResultCard extends StatelessWidget {
+/// 单个候选版本，可独立复制。
+class _VariantCard extends StatelessWidget {
+  final int index;
   final String result;
-  final String resumeName;
-  final String styleName;
-  final bool generating;
   final VoidCallback onCopy;
+
+  const _VariantCard({
+    required this.index,
+    required this.result,
+    required this.onCopy,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return IosGroup(
+      header: index == 0 ? '方案一 · 匹配直达' : '方案二 · 自然对话',
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: SelectableText(result, style: Ios.body(context)),
+          ),
+        ),
+        IosRow(
+          title: '复制这一版',
+          titleColor: Ios.accent(context),
+          trailing: Text('${result.length} 字', style: Ios.footnote(context)),
+          onTap: onCopy,
+        ),
+      ],
+    );
+  }
+}
+
+class _ResultActions extends StatelessWidget {
+  final bool generating;
   final VoidCallback onRegenerate;
   final ValueChanged<String> onTweak;
 
-  const _ResultCard({
-    required this.result,
-    required this.resumeName,
-    required this.styleName,
+  const _ResultActions({
     required this.generating,
-    required this.onCopy,
     required this.onRegenerate,
     required this.onTweak,
   });
 
   @override
   Widget build(BuildContext context) {
-    return IosGroup(
-      header: '生成结果',
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
       children: [
-        IosRow(
-          title: '简历：$resumeName',
-          subtitle: '风格：$styleName',
-          trailing: Text('${result.length} 字', style: Ios.footnote(context)),
-        ),
-        Padding(
-          padding: const EdgeInsets.all(16),
-          child: Align(
-            alignment: Alignment.centerLeft,
-            child: SelectableText(result, style: Ios.body(context)),
+        IosChip(label: '重新生成两版', onPressed: generating ? null : onRegenerate),
+        for (final instruction in kTweakInstructions)
+          IosChip(
+            label: instruction,
+            onPressed: generating ? null : () => onTweak(instruction),
           ),
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
-          child: Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              IosChip(label: '复制', onPressed: onCopy),
-              IosChip(
-                label: '重新生成',
-                onPressed: generating ? null : onRegenerate,
-              ),
-              for (final instruction in kTweakInstructions)
-                IosChip(
-                  label: instruction,
-                  onPressed: generating ? null : () => onTweak(instruction),
-                ),
-            ],
-          ),
-        ),
       ],
     );
   }

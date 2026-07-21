@@ -25,4 +25,23 @@ void main() {
       expect(await SettingsService.instance.isFloatingBallEnabled(), isFalse);
     });
   });
+
+  group('系统提示词选择持久化', () {
+    test('默认使用内置推荐项', () async {
+      SharedPreferences.setMockInitialValues({});
+      expect(
+        await SettingsService.instance.getSelectedSystemPromptKey(),
+        'builtin_0',
+      );
+    });
+
+    test('选择自定义提示词后可重新读取', () async {
+      SharedPreferences.setMockInitialValues({});
+      await SettingsService.instance.setSelectedSystemPromptKey('custom_7');
+      expect(
+        await SettingsService.instance.getSelectedSystemPromptKey(),
+        'custom_7',
+      );
+    });
+  });
 }
