@@ -327,6 +327,7 @@ class GeneratePageState extends State<GeneratePage> {
               Expanded(
                 child: DropdownButtonFormField<int>(
                   initialValue: effectiveResume?.id,
+                  isExpanded: true,
                   decoration: const InputDecoration(
                     labelText: '使用简历',
                     border: OutlineInputBorder(),
@@ -350,6 +351,7 @@ class GeneratePageState extends State<GeneratePage> {
               Expanded(
                 child: DropdownButtonFormField<String>(
                   initialValue: _templateKey,
+                  isExpanded: true,
                   decoration: const InputDecoration(
                     labelText: '风格模板',
                     border: OutlineInputBorder(),
