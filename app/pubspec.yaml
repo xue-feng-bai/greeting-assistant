@@ -22,9 +22,9 @@ dependencies:
   google_mlkit_text_recognition: ^0.14.0
   # 接收系统分享
   share_handler: ^0.0.21
-  # 相册选图 / 文件导入
+  # 相册选图 / 文件导入（10.x：适配 AGP9/Flutter3.44 传统 KGP 模式）
   image_picker: ^1.1.2
-  file_picker: ^8.1.2
+  file_picker: ^10.3.0
   # PDF 文本解析
   syncfusion_flutter_pdf: ^26.2.0
   # 工具
