@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:share_handler/share_handler.dart';
 
+import '../services/floating_ball_channel.dart';
 import '../services/settings_service.dart';
 import 'generate_page.dart';
 import 'history_page.dart';
@@ -10,7 +11,7 @@ import 'resume_list_page.dart';
 import 'settings_page.dart';
 import 'template_list_page.dart';
 
-/// 主框架：底部导航 + 接收系统分享入口。
+/// 主框架：底部导航 + 接收系统分享入口 + 悬浮球截屏入口。
 class MainScaffold extends StatefulWidget {
   const MainScaffold({super.key});
 
@@ -27,7 +28,40 @@ class _MainScaffoldState extends State<MainScaffold> {
   void initState() {
     super.initState();
     _initShareReceiver();
+    _initFloatingBall();
     WidgetsBinding.instance.addPostFrameCallback((_) => _maybeShowOnboarding());
+  }
+
+  /// 悬浮球入口：接收原生侧截图（热启动回调 + 冷启动暂存），
+  /// 并在开关已开启时恢复悬浮球（MediaProjection 需重新授权一次，系统限制）。
+  Future<void> _initFloatingBall() async {
+    final channel = FloatingBallChannel.instance;
+    channel.setScreenshotHandler(_routeImageToGenerate);
+    try {
+      final pending = await channel.consumePendingScreenshot();
+      if (pending != null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          _routeImageToGenerate(pending);
+        });
+      }
+      // 开关开启但服务未存活（如 App 重启后）：自动恢复，
+      // 系统会再弹一次截屏授权——这是 MediaProjection 的系统限制。
+      final enabled = await SettingsService.instance.isFloatingBallEnabled();
+      if (enabled && !await channel.isRunning()) {
+        await channel.start();
+      }
+    } catch (e) {
+      debugPrint('悬浮球初始化失败：$e');
+    }
+  }
+
+  /// 把图片路径送进生成页 OCR 流程（分享与悬浮球共用）。
+  void _routeImageToGenerate(String path) {
+    if (!mounted) return;
+    setState(() => _index = 0);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _generateKey.currentState?.handleSharedImage(path);
+    });
   }
 
   /// 接收系统分享的截图：冷启动（getInitialSharedMedia）+ 热分享（stream）。
@@ -52,11 +86,7 @@ class _MainScaffoldState extends State<MainScaffold> {
       if (attachment != null &&
           path != null &&
           attachment.type == SharedAttachmentType.image) {
-        // 跳到生成页并进入 OCR 流程
-        setState(() => _index = 0);
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          _generateKey.currentState?.handleSharedImage(path);
-        });
+        _routeImageToGenerate(path);
         return;
       }
     }

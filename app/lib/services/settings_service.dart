@@ -58,4 +58,18 @@ class SettingsService {
   Future<void> setOnboardingShown() async =>
       (await SharedPreferences.getInstance())
           .setBool(_kOnboardingShown, true);
+
+  // ---------- 悬浮球 ----------
+
+  static const _kFloatingBallEnabled = 'floating_ball_enabled';
+
+  /// 悬浮球开关状态（持久化；App 重启后据此恢复）。
+  Future<bool> isFloatingBallEnabled() async =>
+      (await SharedPreferences.getInstance())
+          .getBool(_kFloatingBallEnabled) ??
+      false;
+
+  Future<void> setFloatingBallEnabled(bool enabled) async =>
+      (await SharedPreferences.getInstance())
+          .setBool(_kFloatingBallEnabled, enabled);
 }

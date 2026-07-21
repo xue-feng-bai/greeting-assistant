@@ -1,6 +1,10 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- 直连 LLM API 需要网络权限 -->
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- 悬浮球：显示在其他应用上层 + 前台服务 + MediaProjection 前台服务类型 -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION"/>
     <application
         android:label="打招呼助手"
         android:name="${applicationName}"
@@ -38,6 +42,11 @@
                 <data android:mimeType="image/*"/>
             </intent-filter>
         </activity>
+        <!-- 悬浮球前台服务：截屏 + 显示在其他 App 上层 -->
+        <service
+            android:name=".FloatingBallService"
+            android:exported="false"
+            android:foregroundServiceType="mediaProjection" />
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data
