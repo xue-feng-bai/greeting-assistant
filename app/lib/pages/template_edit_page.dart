@@ -1,4 +1,5 @@
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/material.dart' show Material, MaterialType;
 import 'package:provider/provider.dart';
 
 import '../models/models.dart';
@@ -74,36 +75,39 @@ class _TemplateEditPageState extends State<TemplateEditPage> {
                   color: Ios.accent(context), fontWeight: FontWeight.w600)),
         ),
       ),
-      child: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            IosTextField(
-              controller: _nameController,
-              hint: '模板名称',
-            ),
-            const SizedBox(height: 12),
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: Ios.card(context),
-                borderRadius: BorderRadius.circular(12),
+      child: Material(
+        type: MaterialType.transparency,
+        child: SafeArea(
+          child: ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              IosTextField(
+                controller: _nameController,
+                hint: '模板名称',
               ),
-              child: Text(
-                '用法说明：\n'
-                '• 只写风格要求（如「幽默一点」）：会填入内置 Prompt 的风格位\n'
-                '• 写完整 Prompt：可用变量 {jd}（岗位描述）、{resume}（简历内容）、{extra}（补充要求），将完全替换内置 Prompt',
-                style: Ios.footnote(context),
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: Ios.card(context),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Text(
+                  '用法说明：\n'
+                  '• 只写风格要求（如「幽默一点」）：会填入内置 Prompt 的风格位\n'
+                  '• 写完整 Prompt：可用变量 {jd}（岗位描述）、{resume}（简历内容）、{extra}（补充要求），将完全替换内置 Prompt',
+                  style: Ios.footnote(context),
+                ),
               ),
-            ),
-            const SizedBox(height: 12),
-            IosTextField(
-              controller: _contentController,
-              maxLines: null,
-              minLines: 10,
-              hint: '模板内容',
-            ),
-          ],
+              const SizedBox(height: 12),
+              IosTextField(
+                controller: _contentController,
+                maxLines: null,
+                minLines: 10,
+                hint: '模板内容',
+              ),
+            ],
+          ),
         ),
       ),
     );

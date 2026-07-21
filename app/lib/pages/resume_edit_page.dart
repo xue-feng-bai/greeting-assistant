@@ -1,4 +1,5 @@
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/material.dart' show Material, MaterialType;
 import 'package:provider/provider.dart';
 
 import '../models/models.dart';
@@ -78,22 +79,25 @@ class _ResumeEditPageState extends State<ResumeEditPage> {
                   color: Ios.accent(context), fontWeight: FontWeight.w600)),
         ),
       ),
-      child: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            IosTextField(
-              controller: _nameController,
-              hint: '简历名称，如：后端简历-Java版',
-            ),
-            const SizedBox(height: 12),
-            IosTextField(
-              controller: _contentController,
-              maxLines: null,
-              minLines: 15,
-              hint: '简历内容（纯文本）',
-            ),
-          ],
+      child: Material(
+        type: MaterialType.transparency,
+        child: SafeArea(
+          child: ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              IosTextField(
+                controller: _nameController,
+                hint: '简历名称，如：后端简历-Java版',
+              ),
+              const SizedBox(height: 12),
+              IosTextField(
+                controller: _contentController,
+                maxLines: null,
+                minLines: 15,
+                hint: '简历内容（纯文本）',
+              ),
+            ],
+          ),
         ),
       ),
     );
