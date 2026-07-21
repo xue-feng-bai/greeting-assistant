@@ -40,6 +40,12 @@ kotlin {
     }
 }
 
+dependencies {
+    // ML Kit 中文文本识别（google_mlkit_text_recognition 插件中 chinese 为 compileOnly，
+    // 需要宿主 App 显式引入，否则运行时 ClassNotFoundException）
+    implementation("com.google.mlkit:text-recognition-chinese:16.0.1")
+}
+
 flutter {
     source = "../.."
 }
