@@ -1,30 +1,51 @@
-// This is a basic Flutter widget test.
-//
-// To perform an interaction with a widget in your test, use the WidgetTester
-// utility in the flutter_test package. For example, you can send tap and scroll
-// gestures. You can also use WidgetTester to find child widgets in the widget
-// tree, read text, and verify that the values of widget properties are correct.
-
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-
-import 'package:greeting_assistant/main.dart';
+import 'package:greeting_assistant/constants.dart';
+import 'package:greeting_assistant/utils/prompt_builder.dart';
 
 void main() {
-  testWidgets('Counter increments smoke test', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
-    await tester.pumpWidget(const MyApp());
+  test('内置风格填入 {style} 占位', () {
+    final prompt = buildGreetingPrompt(
+      styleContent: '措辞专业礼貌，突出经验匹配',
+      jd: '招聘Java后端，3年经验',
+      resume: '张三，5年Java经验',
+      extra: '重点突出管理经验',
+    );
+    expect(prompt, contains(kSystemPromptTemplate.split('岗位JD：').first));
+    expect(prompt, contains('招聘Java后端，3年经验'));
+    expect(prompt, contains('张三，5年Java经验'));
+    expect(prompt, contains('风格要求：措辞专业礼貌，突出经验匹配'));
+    expect(prompt, contains('补充要求：重点突出管理经验'));
+    expect(prompt, isNot(contains('{style}')));
+    expect(prompt, isNot(contains('{jd}')));
+    expect(prompt, isNot(contains('{resume}')));
+  });
 
-    // Verify that our counter starts at 0.
-    expect(find.text('0'), findsOneWidget);
-    expect(find.text('1'), findsNothing);
+  test('无补充要求时 {extra} 置空', () {
+    final prompt = buildGreetingPrompt(
+      styleContent: '简洁直接',
+      jd: 'jd',
+      resume: 'resume',
+      extra: '',
+    );
+    expect(prompt, isNot(contains('{extra}')));
+    expect(prompt, isNot(contains('补充要求')));
+  });
 
-    // Tap the '+' icon and trigger a frame.
-    await tester.tap(find.byIcon(Icons.add));
-    await tester.pump();
+  test('自定义模板含 {jd}/{resume} 时作为完整模板替换', () {
+    final prompt = buildGreetingPrompt(
+      styleContent: '请根据 {jd} 和 {resume} 写一段幽默的打招呼语',
+      jd: '岗位A',
+      resume: '简历B',
+      extra: '',
+    );
+    expect(prompt, '请根据 岗位A 和 简历B 写一段幽默的打招呼语');
+  });
 
-    // Verify that our counter has incremented.
-    expect(find.text('0'), findsNothing);
-    expect(find.text('1'), findsOneWidget);
+  test('JD 摘要压缩空白并截断', () {
+    expect(summarizeJd('a\n\n  b\tc'), 'a b c');
+    final long = 'x' * 100;
+    final summary = summarizeJd(long);
+    expect(summary.length, 61); // 60 字 + 省略号
+    expect(summary.endsWith('…'), isTrue);
   });
 }
