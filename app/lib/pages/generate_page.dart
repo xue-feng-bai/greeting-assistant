@@ -1,3 +1,4 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
@@ -11,6 +12,7 @@ import '../providers/template_provider.dart';
 import '../services/llm_service.dart';
 import '../services/ocr_service.dart';
 import '../services/settings_service.dart';
+import '../ui/ios.dart';
 import '../utils/prompt_builder.dart';
 
 /// 首页 / 生成页：选图 → OCR → 编辑 JD → 选简历选风格 → 生成 → 结果卡片。
@@ -241,8 +243,44 @@ class GeneratePageState extends State<GeneratePage> {
 
   void _toast(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(message)));
+    showIosToast(context, message);
+  }
+
+  /// 选择简历（iOS ActionSheet）。
+  Future<void> _pickResume() async {
+    final resumes = context.read<ResumeProvider>();
+    if (resumes.resumes.isEmpty) {
+      _toast('请先到「简历」页添加一份简历');
+      return;
+    }
+    final value = await showIosActionSheet<int?>(
+      context,
+      title: '使用简历',
+      actions: [
+        for (final r in resumes.resumes)
+          IosSheetAction(
+            value: r.id,
+            label: r.id == resumes.lastUsedId ? '${r.name}（最近）' : r.name,
+          ),
+      ],
+    );
+    if (value != null) setState(() => _selectedResumeId = value);
+  }
+
+  /// 选择风格模板（iOS ActionSheet）。
+  Future<void> _pickTemplate() async {
+    final templates = context.read<TemplateProvider>();
+    final value = await showIosActionSheet<String>(
+      context,
+      title: '风格模板',
+      actions: [
+        for (var i = 0; i < templates.builtinCount; i++)
+          IosSheetAction(value: 'builtin_$i', label: templates.builtinName(i)),
+        for (final t in templates.customs)
+          IosSheetAction(value: 'custom_${t.id}', label: t.name),
+      ],
+    );
+    if (value != null) setState(() => _templateKey = value);
   }
 
   @override
@@ -254,198 +292,161 @@ class GeneratePageState extends State<GeneratePage> {
     // 默认简历：未手动选择时跟随「最近使用」
     final effectiveResume =
         resumes.byId(_selectedResumeId) ?? resumes.defaultResume;
+    final effectiveTemplate = templates.resolve(_templateKey);
 
-    return Scaffold(
-      appBar: AppBar(title: const Text('打招呼助手')),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          if (!settings.hasApiKey && settings.loaded)
-            Card(
-              color: Theme.of(context).colorScheme.errorContainer,
-              child: ListTile(
-                leading: const Icon(Icons.key_off_outlined),
-                title: const Text('尚未配置 API Key'),
-                subtitle: const Text('到「设置」页填写后才能生成'),
-              ),
-            ),
-          Row(
+    return IosPage(
+      title: '打招呼助手',
+      children: [
+        if (!settings.hasApiKey && settings.loaded) ...[
+          IosGroup(
             children: [
-              FilledButton.tonalIcon(
-                onPressed: _ocrRunning ? null : _pickImage,
-                icon: const Icon(Icons.image_outlined),
-                label: const Text('选择截图'),
+              IosRow(
+                leading: Icon(CupertinoIcons.exclamationmark_triangle_fill,
+                    color: Ios.orange(context), size: 22),
+                title: '尚未配置 API Key',
+                subtitle: '到「设置」页填写后才能生成',
               ),
-              const SizedBox(width: 12),
-              if (_imagePath != null)
-                Expanded(
-                  child: Text(
-                    '已选择图片，可直接分享截图到本 App',
-                    style: Theme.of(context).textTheme.bodySmall,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
             ],
           ),
-          if (_ocrRunning)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 12),
-              child: Row(
+          const SizedBox(height: 16),
+        ],
+        IosButton(
+          label: '选择截图',
+          icon: CupertinoIcons.photo,
+          style: IosButtonStyle.tinted,
+          onPressed: _ocrRunning ? null : _pickImage,
+        ),
+        if (_imagePath != null) ...[
+          const SizedBox(height: 8),
+          Text(
+            '已选择图片，可直接分享截图到本 App',
+            style: Ios.footnote(context),
+          ),
+        ],
+        if (_ocrRunning)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 12),
+            child: Row(
+              children: [
+                CupertinoActivityIndicator(radius: 9),
+                SizedBox(width: 10),
+                Text('正在识别截图文字…'),
+              ],
+            ),
+          ),
+        if (_ocrHint != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(
+              _ocrHint!,
+              style: Ios.footnote(context).copyWith(color: Ios.red(context)),
+            ),
+          ),
+        const SizedBox(height: 12),
+        IosTextField(
+          controller: _jdController,
+          maxLines: 8,
+          minLines: 4,
+          hint: '岗位 JD（识别结果可编辑，也可直接粘贴）',
+        ),
+        const SizedBox(height: 12),
+        IosGroup(
+          children: [
+            IosRow(
+              title: '使用简历',
+              onTap: _pickResume,
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
+                  Flexible(
+                    child: Text(
+                      effectiveResume?.name ?? '未选择',
+                      style: Ios.body(context)
+                          .copyWith(color: Ios.label2(context)),
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
-                  SizedBox(width: 12),
-                  Text('正在识别截图文字…'),
+                  const SizedBox(width: 4),
+                  Icon(CupertinoIcons.chevron_up_chevron_down,
+                      size: 14, color: Ios.label3(context)),
                 ],
               ),
             ),
-          if (_ocrHint != null)
-            Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: Text(
-                _ocrHint!,
-                style: TextStyle(color: Theme.of(context).colorScheme.error),
+            IosRow(
+              title: '风格模板',
+              onTap: _pickTemplate,
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Flexible(
+                    child: Text(
+                      effectiveTemplate.name,
+                      style: Ios.body(context)
+                          .copyWith(color: Ios.label2(context)),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  Icon(CupertinoIcons.chevron_up_chevron_down,
+                      size: 14, color: Ios.label3(context)),
+                ],
               ),
             ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _jdController,
-            maxLines: 8,
-            minLines: 4,
-            decoration: const InputDecoration(
-              labelText: '岗位 JD（识别结果可编辑，也可直接粘贴）',
-              alignLabelWithHint: true,
-              border: OutlineInputBorder(),
+          ],
+        ),
+        if (resumes.resumes.isEmpty && resumes.loaded)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(
+              '还没有简历，请到「简历」页添加',
+              style: Ios.footnote(context).copyWith(color: Ios.red(context)),
             ),
           ),
+        const SizedBox(height: 12),
+        IosTextField(
+          controller: _extraController,
+          hint: '补充要求（可选），如：重点突出我的管理经验',
+        ),
+        const SizedBox(height: 16),
+        IosButton(
+          label: _generating ? '生成中' : '生成打招呼语',
+          icon: _generating ? null : CupertinoIcons.sparkles,
+          loading: _generating,
+          onPressed: (_generating || !settings.hasApiKey)
+              ? null
+              : () => _generate(),
+        ),
+        if (_genError != null) ...[
           const SizedBox(height: 12),
-          Row(
+          IosGroup(
             children: [
-              Expanded(
-                child: DropdownButtonFormField<int>(
-                  initialValue: effectiveResume?.id,
-                  isExpanded: true,
-                  decoration: const InputDecoration(
-                    labelText: '使用简历',
-                    border: OutlineInputBorder(),
-                  ),
-                  items: [
-                    for (final r in resumes.resumes)
-                      DropdownMenuItem(
-                        value: r.id,
-                        child: Text(
-                          r.id == resumes.lastUsedId
-                              ? '${r.name}（最近）'
-                              : r.name,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                  ],
-                  onChanged: (v) => setState(() => _selectedResumeId = v),
-                ),
+              IosRow(
+                leading: Icon(CupertinoIcons.exclamationmark_circle_fill,
+                    color: Ios.red(context), size: 22),
+                title: '生成失败',
+                subtitle: _genError!,
               ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: DropdownButtonFormField<String>(
-                  initialValue: _templateKey,
-                  isExpanded: true,
-                  decoration: const InputDecoration(
-                    labelText: '风格模板',
-                    border: OutlineInputBorder(),
-                  ),
-                  items: [
-                    for (var i = 0; i < templates.builtinCount; i++)
-                      DropdownMenuItem(
-                        value: 'builtin_$i',
-                        child: Text(templates.builtinName(i)),
-                      ),
-                    for (final t in templates.customs)
-                      DropdownMenuItem(
-                        value: 'custom_${t.id}',
-                        child: Text(t.name),
-                      ),
-                  ],
-                  onChanged: (v) =>
-                      setState(() => _templateKey = v ?? 'builtin_0'),
-                ),
+              IosRow(
+                title: '重试',
+                titleColor: Ios.accent(context),
+                onTap: _generating ? null : _retryLast,
               ),
             ],
           ),
-          if (resumes.resumes.isEmpty && resumes.loaded)
-            Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: Text(
-                '还没有简历，请到「简历」页添加',
-                style: TextStyle(color: Theme.of(context).colorScheme.error),
-              ),
-            ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _extraController,
-            decoration: const InputDecoration(
-              labelText: '补充要求（可选）',
-              hintText: '如：重点突出我的管理经验',
-              border: OutlineInputBorder(),
-            ),
-          ),
-          const SizedBox(height: 16),
-          FilledButton.icon(
-            onPressed: (_generating || !settings.hasApiKey)
-                ? null
-                : () => _generate(),
-            icon: _generating
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(Icons.auto_awesome),
-            label: Text(_generating ? '生成中…' : '生成打招呼语'),
-            style: FilledButton.styleFrom(
-              padding: const EdgeInsets.symmetric(vertical: 14),
-            ),
-          ),
-          if (_genError != null) ...[
-            const SizedBox(height: 12),
-            Card(
-              color: Theme.of(context).colorScheme.errorContainer,
-              child: Padding(
-                padding: const EdgeInsets.all(12),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('生成失败：${_genError!}'),
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: TextButton(
-                        onPressed: _generating ? null : _retryLast,
-                        child: const Text('重试'),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ],
-          if (_result != null) ...[
-            const SizedBox(height: 16),
-            _ResultCard(
-              result: _result!,
-              resumeName: _usedResumeName ?? '',
-              styleName: _usedStyleName ?? '',
-              generating: _generating,
-              onCopy: _copyResult,
-              onRegenerate: () => _generate(),
-              onTweak: (instruction) =>
-                  _generate(tweakInstruction: instruction),
-            ),
-          ],
-          const SizedBox(height: 32),
         ],
-      ),
+        if (_result != null) ...[
+          const SizedBox(height: 16),
+          _ResultCard(
+            result: _result!,
+            resumeName: _usedResumeName ?? '',
+            styleName: _usedStyleName ?? '',
+            generating: _generating,
+            onCopy: _copyResult,
+            onRegenerate: () => _generate(),
+            onTweak: (instruction) => _generate(tweakInstruction: instruction),
+          ),
+        ],
+      ],
     );
   }
 }
@@ -472,57 +473,41 @@ class _ResultCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Card(
-      elevation: 1,
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Text('生成结果', style: theme.textTheme.titleMedium),
-                const Spacer(),
-                Text(
-                  '${result.length} 字',
-                  style: theme.textTheme.bodySmall,
-                ),
-              ],
-            ),
-            const SizedBox(height: 4),
-            Text(
-              '简历：$resumeName ｜ 风格：$styleName',
-              style: theme.textTheme.bodySmall,
-            ),
-            const Divider(height: 20),
-            SelectableText(result, style: theme.textTheme.bodyLarge),
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                FilledButton.tonalIcon(
-                  onPressed: onCopy,
-                  icon: const Icon(Icons.copy, size: 18),
-                  label: const Text('复制'),
-                ),
-                OutlinedButton.icon(
-                  onPressed: generating ? null : onRegenerate,
-                  icon: const Icon(Icons.refresh, size: 18),
-                  label: const Text('重新生成'),
-                ),
-                for (final instruction in kTweakInstructions)
-                  ActionChip(
-                    label: Text(instruction),
-                    onPressed:
-                        generating ? null : () => onTweak(instruction),
-                  ),
-              ],
-            ),
-          ],
+    return IosGroup(
+      header: '生成结果',
+      children: [
+        IosRow(
+          title: '简历：$resumeName',
+          subtitle: '风格：$styleName',
+          trailing: Text('${result.length} 字', style: Ios.footnote(context)),
         ),
-      ),
+        Padding(
+          padding: const EdgeInsets.all(16),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: SelectableText(result, style: Ios.body(context)),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
+          child: Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              IosChip(label: '复制', onPressed: onCopy),
+              IosChip(
+                  label: '重新生成',
+                  onPressed: generating ? null : onRegenerate),
+              for (final instruction in kTweakInstructions)
+                IosChip(
+                  label: instruction,
+                  onPressed:
+                      generating ? null : () => onTweak(instruction),
+                ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }

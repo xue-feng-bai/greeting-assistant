@@ -1,8 +1,9 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart';
 import 'package:provider/provider.dart';
 
 import '../models/models.dart';
 import '../providers/resume_provider.dart';
+import '../ui/ios.dart';
 
 /// 简历编辑页：新建或编辑一份简历（名称 + 纯文本内容）。
 class ResumeEditPage extends StatefulWidget {
@@ -45,11 +46,11 @@ class _ResumeEditPageState extends State<ResumeEditPage> {
     final name = _nameController.text.trim();
     final content = _contentController.text.trim();
     if (name.isEmpty) {
-      _toast('请填写简历名称');
+      showIosToast(context, '请填写简历名称');
       return;
     }
     if (content.length < 20) {
-      _toast('简历内容太短了，请粘贴完整简历文本');
+      showIosToast(context, '简历内容太短了，请粘贴完整简历文本');
       return;
     }
     final provider = context.read<ResumeProvider>();
@@ -62,47 +63,38 @@ class _ResumeEditPageState extends State<ResumeEditPage> {
     if (mounted) Navigator.of(context).pop();
   }
 
-  void _toast(String message) {
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(message)));
-  }
-
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(widget.resume == null ? '添加简历' : '编辑简历'),
-        actions: [
-          TextButton.icon(
-            onPressed: _save,
-            icon: const Icon(Icons.save_outlined),
-            label: const Text('保存'),
-          ),
-        ],
+    return CupertinoPageScaffold(
+      backgroundColor: Ios.bg(context),
+      navigationBar: CupertinoNavigationBar(
+        middle: Text(widget.resume == null ? '添加简历' : '编辑简历'),
+        trailing: CupertinoButton(
+          padding: EdgeInsets.zero,
+          minimumSize: Size.zero,
+          onPressed: _save,
+          child: Text('保存',
+              style: TextStyle(
+                  color: Ios.accent(context), fontWeight: FontWeight.w600)),
+        ),
       ),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          TextField(
-            controller: _nameController,
-            decoration: const InputDecoration(
-              labelText: '简历名称',
-              hintText: '如：后端简历-Java版',
-              border: OutlineInputBorder(),
+      child: SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            IosTextField(
+              controller: _nameController,
+              hint: '简历名称，如：后端简历-Java版',
             ),
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _contentController,
-            maxLines: null,
-            minLines: 15,
-            decoration: const InputDecoration(
-              labelText: '简历内容（纯文本）',
-              alignLabelWithHint: true,
-              border: OutlineInputBorder(),
+            const SizedBox(height: 12),
+            IosTextField(
+              controller: _contentController,
+              maxLines: null,
+              minLines: 15,
+              hint: '简历内容（纯文本）',
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

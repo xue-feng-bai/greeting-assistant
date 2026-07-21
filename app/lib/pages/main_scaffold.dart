@@ -1,10 +1,12 @@
 import 'dart:async';
 
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:share_handler/share_handler.dart';
 
 import '../services/floating_ball_channel.dart';
 import '../services/settings_service.dart';
+import '../ui/ios.dart';
 import 'generate_page.dart';
 import 'history_page.dart';
 import 'resume_list_page.dart';
@@ -98,9 +100,9 @@ class _MainScaffoldState extends State<MainScaffold> {
     if (await svc.isOnboardingShown()) return;
     await svc.setOnboardingShown();
     if (!mounted) return;
-    showDialog<void>(
+    showCupertinoDialog<void>(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (context) => CupertinoAlertDialog(
         title: const Text('欢迎使用打招呼助手'),
         content: const Text(
           '三步开始：\n\n'
@@ -109,11 +111,12 @@ class _MainScaffoldState extends State<MainScaffold> {
           '③ 在招聘 App 截图岗位，分享给本 App，或在生成页选择截图',
         ),
         actions: [
-          TextButton(
+          CupertinoDialogAction(
             onPressed: () => Navigator.of(context).pop(),
             child: const Text('知道了'),
           ),
-          FilledButton(
+          CupertinoDialogAction(
+            isDefaultAction: true,
             onPressed: () {
               Navigator.of(context).pop();
               setState(() => _index = 4);
@@ -141,19 +144,30 @@ class _MainScaffoldState extends State<MainScaffold> {
       const SettingsPage(),
     ];
     return Scaffold(
+      backgroundColor: Ios.bg(context),
       body: IndexedStack(index: _index, children: pages),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _index,
-        onDestinationSelected: (i) => setState(() => _index = i),
-        destinations: const [
-          NavigationDestination(icon: Icon(Icons.bolt_outlined), label: '生成'),
-          NavigationDestination(
-              icon: Icon(Icons.description_outlined), label: '简历'),
-          NavigationDestination(
-              icon: Icon(Icons.style_outlined), label: '模板'),
-          NavigationDestination(icon: Icon(Icons.history), label: '历史'),
-          NavigationDestination(
-              icon: Icon(Icons.settings_outlined), label: '设置'),
+      bottomNavigationBar: CupertinoTabBar(
+        currentIndex: _index,
+        onTap: (i) => setState(() => _index = i),
+        activeColor: Ios.accent(context),
+        inactiveColor: Ios.label3(context),
+        backgroundColor: Ios.card(context),
+        border: Border(
+          top: BorderSide(color: Ios.separator(context), width: 0.5),
+        ),
+        iconSize: 24,
+        height: 50,
+        items: const [
+          BottomNavigationBarItem(
+              icon: Icon(CupertinoIcons.bolt), label: '生成'),
+          BottomNavigationBarItem(
+              icon: Icon(CupertinoIcons.doc_text), label: '简历'),
+          BottomNavigationBarItem(
+              icon: Icon(CupertinoIcons.square_stack_3d_up), label: '模板'),
+          BottomNavigationBarItem(
+              icon: Icon(CupertinoIcons.clock), label: '历史'),
+          BottomNavigationBarItem(
+              icon: Icon(CupertinoIcons.gear), label: '设置'),
         ],
       ),
     );

@@ -1,9 +1,11 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../models/models.dart';
 import '../providers/history_provider.dart';
+import '../ui/ios.dart';
 
 /// 历史记录页：查看、复制、删除。
 class HistoryPage extends StatelessWidget {
@@ -17,10 +19,7 @@ class HistoryPage extends StatelessWidget {
 
   Future<void> _copy(BuildContext context, String text) async {
     await Clipboard.setData(ClipboardData(text: text));
-    if (context.mounted) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('已复制')));
-    }
+    if (context.mounted) showIosToast(context, '已复制');
   }
 
   Future<void> _delete(BuildContext context, HistoryRecord record) async {
@@ -28,30 +27,53 @@ class HistoryPage extends StatelessWidget {
     await context.read<HistoryProvider>().delete(record.id!);
   }
 
+  Future<void> _showActions(
+      BuildContext context, HistoryRecord record) async {
+    final action = await showIosActionSheet<String>(
+      context,
+      actions: const [
+        IosSheetAction(value: 'copy', label: '复制'),
+        IosSheetAction(value: 'delete', label: '删除', destructive: true),
+      ],
+    );
+    if (!context.mounted) return;
+    if (action == 'copy') {
+      await _copy(context, record.result);
+    } else if (action == 'delete') {
+      await _delete(context, record);
+    }
+  }
+
   void _showDetail(BuildContext context, HistoryRecord record) {
-    showDialog<void>(
+    showCupertinoDialog<void>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
+      builder: (dialogContext) => CupertinoAlertDialog(
         title: Text(_formatTime(record.createdAt)),
-        content: SingleChildScrollView(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text('岗位：${record.jdSummary}'),
-              const SizedBox(height: 4),
-              Text('简历：${record.resumeName} ｜ 风格：${record.styleName}'),
-              const Divider(height: 20),
-              SelectableText(record.result),
-            ],
+        content: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.of(context).size.height * 0.45,
+          ),
+          child: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text('岗位：${record.jdSummary}'),
+                const SizedBox(height: 4),
+                Text('简历：${record.resumeName} ｜ 风格：${record.styleName}'),
+                const SizedBox(height: 10),
+                SelectableText(record.result),
+              ],
+            ),
           ),
         ),
         actions: [
-          TextButton(
+          CupertinoDialogAction(
             onPressed: () => Navigator.pop(dialogContext),
             child: const Text('关闭'),
           ),
-          FilledButton(
+          CupertinoDialogAction(
+            isDefaultAction: true,
             onPressed: () {
               _copy(context, record.result);
               Navigator.pop(dialogContext);
@@ -66,56 +88,52 @@ class HistoryPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final provider = context.watch<HistoryProvider>();
-    return Scaffold(
-      appBar: AppBar(title: const Text('历史记录')),
-      body: provider.records.isEmpty
-          ? Center(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(Icons.history,
-                      size: 64, color: Theme.of(context).colorScheme.outline),
-                  const SizedBox(height: 16),
-                  const Text('还没有生成记录'),
-                ],
-              ),
-            )
-          : ListView.builder(
-              padding: const EdgeInsets.all(12),
-              itemCount: provider.records.length,
-              itemBuilder: (context, i) {
-                final record = provider.records[i];
-                return Card(
-                  child: ListTile(
-                    title: Text(
-                      record.jdSummary,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    subtitle: Text(
-                      '${_formatTime(record.createdAt)} ｜ ${record.styleName}\n${record.result}',
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    isThreeLine: true,
-                    trailing: PopupMenuButton<String>(
-                      onSelected: (action) {
-                        if (action == 'copy') {
-                          _copy(context, record.result);
-                        } else if (action == 'delete') {
-                          _delete(context, record);
-                        }
-                      },
-                      itemBuilder: (context) => const [
-                        PopupMenuItem(value: 'copy', child: Text('复制')),
-                        PopupMenuItem(value: 'delete', child: Text('删除')),
-                      ],
-                    ),
-                    onTap: () => _showDetail(context, record),
-                  ),
-                );
-              },
+    return IosPage(
+      title: '历史',
+      children: [
+        if (provider.records.isEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 120),
+            child: Column(
+              children: [
+                Icon(CupertinoIcons.clock,
+                    size: 64, color: Ios.label3(context)),
+                const SizedBox(height: 16),
+                Text('还没有生成记录',
+                    style: Ios.subhead(context)
+                        .copyWith(color: Ios.label2(context))),
+              ],
             ),
+          )
+        else
+          IosGroup(
+            children: [
+              for (final record in provider.records)
+                IosRow(
+                  title: record.jdSummary,
+                  subtitle:
+                      '${_formatTime(record.createdAt)} ｜ ${record.styleName}\n${record.result}',
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      GestureDetector(
+                        onTap: () => _showActions(context, record),
+                        child: Padding(
+                          padding: const EdgeInsets.all(6),
+                          child: Icon(CupertinoIcons.ellipsis_circle,
+                              size: 22, color: Ios.label3(context)),
+                        ),
+                      ),
+                      const SizedBox(width: 2),
+                      Icon(CupertinoIcons.chevron_right,
+                          size: 16, color: Ios.label3(context)),
+                    ],
+                  ),
+                  onTap: () => _showDetail(context, record),
+                ),
+            ],
+          ),
+      ],
     );
   }
 }

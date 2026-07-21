@@ -1,9 +1,11 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../models/models.dart';
 import '../providers/resume_provider.dart';
 import '../services/file_import_service.dart';
+import '../ui/ios.dart';
 import 'resume_edit_page.dart';
 
 /// 简历管理页：多份简历的增删改查、最近使用标记。
@@ -23,10 +25,7 @@ class ResumeListPage extends StatelessWidget {
         ),
       ));
     } catch (e) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('$e')));
-      }
+      if (context.mounted) showIosToast(context, '$e');
     }
   }
 
@@ -36,140 +35,130 @@ class ResumeListPage extends StatelessWidget {
     ));
   }
 
-  Future<void> _confirmDelete(BuildContext context, Resume resume) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('删除简历'),
-        content: Text('确定删除「${resume.name}」吗？'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('删除'),
-          ),
-        ],
-      ),
+  Future<void> _showAddSheet(BuildContext context) async {
+    final action = await showIosActionSheet<String>(
+      context,
+      title: '添加简历',
+      actions: const [
+        IosSheetAction(value: 'text', label: '粘贴 / 输入文本'),
+        IosSheetAction(value: 'file', label: '导入 txt / pdf 文件'),
+      ],
     );
-    if (confirmed == true && context.mounted && resume.id != null) {
+    if (!context.mounted) return;
+    if (action == 'text') {
+      _addByText(context);
+    } else if (action == 'file') {
+      await _importFile(context);
+    }
+  }
+
+  Future<void> _confirmDelete(BuildContext context, Resume resume) async {
+    final confirmed = await showIosConfirm(
+      context,
+      title: '删除简历',
+      content: '确定删除「${resume.name}」吗？',
+      confirmText: '删除',
+      destructive: true,
+    );
+    if (confirmed && context.mounted && resume.id != null) {
       await context.read<ResumeProvider>().delete(resume.id!);
+    }
+  }
+
+  Future<void> _showActions(
+      BuildContext context, ResumeProvider provider, Resume resume) async {
+    final action = await showIosActionSheet<String>(
+      context,
+      actions: const [
+        IosSheetAction(value: 'edit', label: '编辑'),
+        IosSheetAction(value: 'use', label: '设为最近使用'),
+        IosSheetAction(value: 'delete', label: '删除', destructive: true),
+      ],
+    );
+    if (!context.mounted) return;
+    switch (action) {
+      case 'edit':
+        await Navigator.of(context).push(MaterialPageRoute<void>(
+          builder: (_) => ResumeEditPage(resume: resume),
+        ));
+      case 'use':
+        if (resume.id != null) {
+          await provider.markUsed(resume.id!);
+          if (context.mounted) showIosToast(context, '已设为最近使用');
+        }
+      case 'delete':
+        await _confirmDelete(context, resume);
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final provider = context.watch<ResumeProvider>();
-    return Scaffold(
-      appBar: AppBar(title: const Text('我的简历')),
-      body: provider.resumes.isEmpty
-          ? Center(
-              child: Padding(
-                padding: const EdgeInsets.all(32),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.description_outlined,
-                        size: 64,
-                        color: Theme.of(context).colorScheme.outline),
-                    const SizedBox(height: 16),
-                    const Text('还没有简历\n粘贴文本或导入 txt / pdf 文件添加',
-                        textAlign: TextAlign.center),
-                  ],
-                ),
-              ),
-            )
-          : ListView.builder(
-              padding: const EdgeInsets.all(12),
-              itemCount: provider.resumes.length,
-              itemBuilder: (context, i) {
-                final resume = provider.resumes[i];
-                final isLast = resume.id == provider.lastUsedId;
-                return Card(
-                  child: ListTile(
+    return IosPage(
+      title: '简历',
+      actions: [IosAddButton(onPressed: () => _showAddSheet(context))],
+      children: [
+        if (provider.resumes.isEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 120),
+            child: Column(
+              children: [
+                Icon(CupertinoIcons.doc_text,
+                    size: 64, color: Ios.label3(context)),
+                const SizedBox(height: 16),
+                Text('还没有简历\n粘贴文本或导入 txt / pdf 文件添加',
+                    textAlign: TextAlign.center,
+                    style: Ios.subhead(context)
+                        .copyWith(color: Ios.label2(context))),
+              ],
+            ),
+          )
+        else
+          IosGroup(
+            children: [
+              for (final resume in provider.resumes)
+                Builder(builder: (context) {
+                  final isLast = resume.id == provider.lastUsedId;
+                  return IosRow(
                     leading: Icon(
-                      isLast ? Icons.check_circle : Icons.description_outlined,
+                      isLast
+                          ? CupertinoIcons.checkmark_circle_fill
+                          : CupertinoIcons.doc_text,
                       color: isLast
-                          ? Theme.of(context).colorScheme.primary
-                          : null,
+                          ? Ios.accent(context)
+                          : Ios.label3(context),
+                      size: 24,
                     ),
-                    title: Text(resume.name),
-                    subtitle: Text(
-                      '${resume.content.length} 字'
-                      '${isLast ? ' ｜ 最近使用' : ''}\n'
-                      '${resume.content.replaceAll(RegExp(r'\s+'), ' ').substring(0, resume.content.length > 50 ? 50 : resume.content.length)}…',
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    isThreeLine: true,
-                    trailing: PopupMenuButton<String>(
-                      onSelected: (action) async {
-                        switch (action) {
-                          case 'edit':
-                            await Navigator.of(context)
-                                .push(MaterialPageRoute<void>(
-                              builder: (_) => ResumeEditPage(resume: resume),
-                            ));
-                          case 'use':
-                            if (resume.id != null) {
-                              await provider.markUsed(resume.id!);
-                              if (context.mounted) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                    const SnackBar(
-                                        content: Text('已设为最近使用')));
-                              }
-                            }
-                          case 'delete':
-                            await _confirmDelete(context, resume);
-                        }
-                      },
-                      itemBuilder: (context) => const [
-                        PopupMenuItem(value: 'edit', child: Text('编辑')),
-                        PopupMenuItem(value: 'use', child: Text('设为最近使用')),
-                        PopupMenuItem(value: 'delete', child: Text('删除')),
+                    title: resume.name,
+                    subtitle:
+                        '${resume.content.length} 字${isLast ? ' ｜ 最近使用' : ''}\n'
+                        '${resume.content.replaceAll(RegExp(r'\s+'), ' ').substring(0, resume.content.length > 50 ? 50 : resume.content.length)}…',
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        GestureDetector(
+                          onTap: () =>
+                              _showActions(context, provider, resume),
+                          child: Padding(
+                            padding: const EdgeInsets.all(6),
+                            child: Icon(CupertinoIcons.ellipsis_circle,
+                                size: 22, color: Ios.label3(context)),
+                          ),
+                        ),
+                        const SizedBox(width: 2),
+                        Icon(CupertinoIcons.chevron_right,
+                            size: 16, color: Ios.label3(context)),
                       ],
                     ),
-                    onTap: () => Navigator.of(context)
-                        .push(MaterialPageRoute<void>(
+                    onTap: () =>
+                        Navigator.of(context).push(MaterialPageRoute<void>(
                       builder: (_) => ResumeEditPage(resume: resume),
                     )),
-                  ),
-                );
-              },
-            ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () {
-          showModalBottomSheet<void>(
-            context: context,
-            builder: (sheetContext) => SafeArea(
-              child: Wrap(
-                children: [
-                  ListTile(
-                    leading: const Icon(Icons.edit_note),
-                    title: const Text('粘贴 / 输入文本'),
-                    onTap: () {
-                      Navigator.pop(sheetContext);
-                      _addByText(context);
-                    },
-                  ),
-                  ListTile(
-                    leading: const Icon(Icons.upload_file),
-                    title: const Text('导入 txt / pdf 文件'),
-                    onTap: () {
-                      Navigator.pop(sheetContext);
-                      _importFile(context);
-                    },
-                  ),
-                ],
-              ),
-            ),
-          );
-        },
-        icon: const Icon(Icons.add),
-        label: const Text('添加简历'),
-      ),
+                  );
+                }),
+            ],
+          ),
+      ],
     );
   }
 }

@@ -1,8 +1,9 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart';
 import 'package:provider/provider.dart';
 
 import '../models/models.dart';
 import '../providers/template_provider.dart';
+import '../ui/ios.dart';
 
 /// 模板编辑页：新建或编辑自定义风格模板。
 class TemplateEditPage extends StatefulWidget {
@@ -45,8 +46,7 @@ class _TemplateEditPageState extends State<TemplateEditPage> {
     final name = _nameController.text.trim();
     final content = _contentController.text.trim();
     if (name.isEmpty || content.isEmpty) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('名称和内容不能为空')));
+      showIosToast(context, '名称和内容不能为空');
       return;
     }
     final provider = context.read<TemplateProvider>();
@@ -61,51 +61,50 @@ class _TemplateEditPageState extends State<TemplateEditPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(widget.template == null ? '新建模板' : '编辑模板'),
-        actions: [
-          TextButton.icon(
-            onPressed: _save,
-            icon: const Icon(Icons.save_outlined),
-            label: const Text('保存'),
-          ),
-        ],
+    return CupertinoPageScaffold(
+      backgroundColor: Ios.bg(context),
+      navigationBar: CupertinoNavigationBar(
+        middle: Text(widget.template == null ? '新建模板' : '编辑模板'),
+        trailing: CupertinoButton(
+          padding: EdgeInsets.zero,
+          minimumSize: Size.zero,
+          onPressed: _save,
+          child: Text('保存',
+              style: TextStyle(
+                  color: Ios.accent(context), fontWeight: FontWeight.w600)),
+        ),
       ),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          TextField(
-            controller: _nameController,
-            decoration: const InputDecoration(
-              labelText: '模板名称',
-              border: OutlineInputBorder(),
+      child: SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            IosTextField(
+              controller: _nameController,
+              hint: '模板名称',
             ),
-          ),
-          const SizedBox(height: 12),
-          Card(
-            color: Theme.of(context).colorScheme.surfaceContainerHighest,
-            child: const Padding(
-              padding: EdgeInsets.all(12),
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: Ios.card(context),
+                borderRadius: BorderRadius.circular(12),
+              ),
               child: Text(
                 '用法说明：\n'
                 '• 只写风格要求（如「幽默一点」）：会填入内置 Prompt 的风格位\n'
                 '• 写完整 Prompt：可用变量 {jd}（岗位描述）、{resume}（简历内容）、{extra}（补充要求），将完全替换内置 Prompt',
+                style: Ios.footnote(context),
               ),
             ),
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _contentController,
-            maxLines: null,
-            minLines: 10,
-            decoration: const InputDecoration(
-              labelText: '模板内容',
-              alignLabelWithHint: true,
-              border: OutlineInputBorder(),
+            const SizedBox(height: 12),
+            IosTextField(
+              controller: _contentController,
+              maxLines: null,
+              minLines: 10,
+              hint: '模板内容',
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
