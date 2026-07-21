@@ -17,6 +17,22 @@ class HistoryPage extends StatelessWidget {
     return '${t.month}月${t.day}日 ${two(t.hour)}:${two(t.minute)}';
   }
 
+  String _title(HistoryRecord record) {
+    if (record.jobTitle case final title? when title.isNotEmpty) return title;
+    if (record.summaryStatus == 'pending') return '正在整理岗位信息…';
+    return record.jdSummary;
+  }
+
+  String? _identityLine(HistoryRecord record) {
+    final parts = <String>[
+      if (record.companyName case final company? when company.isNotEmpty)
+        company,
+      if (record.recruiterName case final recruiter? when recruiter.isNotEmpty)
+        '联系人：$recruiter',
+    ];
+    return parts.isEmpty ? null : parts.join(' · ');
+  }
+
   Future<void> _copy(BuildContext context, String text) async {
     await Clipboard.setData(ClipboardData(text: text));
     if (context.mounted) showIosToast(context, '已复制');
@@ -27,8 +43,7 @@ class HistoryPage extends StatelessWidget {
     await context.read<HistoryProvider>().delete(record.id!);
   }
 
-  Future<void> _showActions(
-      BuildContext context, HistoryRecord record) async {
+  Future<void> _showActions(BuildContext context, HistoryRecord record) async {
     final action = await showIosActionSheet<String>(
       context,
       actions: const [
@@ -48,7 +63,7 @@ class HistoryPage extends StatelessWidget {
     showCupertinoDialog<void>(
       context: context,
       builder: (dialogContext) => CupertinoAlertDialog(
-        title: Text(_formatTime(record.createdAt)),
+        title: Text(_title(record)),
         content: ConstrainedBox(
           constraints: BoxConstraints(
             maxHeight: MediaQuery.of(context).size.height * 0.45,
@@ -58,10 +73,27 @@ class HistoryPage extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text('岗位：${record.jdSummary}'),
+                if (record.jobSummary case final summary?
+                    when summary.isNotEmpty) ...[
+                  Text(summary),
+                  const SizedBox(height: 6),
+                ],
+                if (_identityLine(record) case final identity?) ...[
+                  Text(identity),
+                  const SizedBox(height: 4),
+                ],
+                Text('生成时间：${_formatTime(record.createdAt)}'),
                 const SizedBox(height: 4),
-                Text('简历：${record.resumeName} ｜ 风格：${record.styleName}'),
+                Text('使用简历：${record.resumeName}'),
+                const SizedBox(height: 4),
+                Text('系统提示词：${record.promptName}'),
+                if (record.summaryStatus == 'pending') ...[
+                  const SizedBox(height: 4),
+                  const Text('岗位信息正在后台整理'),
+                ],
                 const SizedBox(height: 10),
+                const Text('生成的打招呼语：'),
+                const SizedBox(height: 4),
                 SelectableText(record.result),
               ],
             ),
@@ -96,12 +128,18 @@ class HistoryPage extends StatelessWidget {
             padding: const EdgeInsets.only(top: 120),
             child: Column(
               children: [
-                Icon(CupertinoIcons.clock,
-                    size: 64, color: Ios.label3(context)),
+                Icon(
+                  CupertinoIcons.clock,
+                  size: 64,
+                  color: Ios.label3(context),
+                ),
                 const SizedBox(height: 16),
-                Text('还没有生成记录',
-                    style: Ios.subhead(context)
-                        .copyWith(color: Ios.label2(context))),
+                Text(
+                  '还没有生成记录',
+                  style: Ios.subhead(
+                    context,
+                  ).copyWith(color: Ios.label2(context)),
+                ),
               ],
             ),
           )
@@ -110,9 +148,14 @@ class HistoryPage extends StatelessWidget {
             children: [
               for (final record in provider.records)
                 IosRow(
-                  title: record.jdSummary,
-                  subtitle:
-                      '${_formatTime(record.createdAt)} ｜ ${record.styleName}\n${record.result}',
+                  title: _title(record),
+                  subtitle: [
+                    [
+                      ?_identityLine(record),
+                      _formatTime(record.createdAt),
+                    ].join(' · '),
+                    record.result,
+                  ].join('\n'),
                   trailing: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -120,13 +163,19 @@ class HistoryPage extends StatelessWidget {
                         onTap: () => _showActions(context, record),
                         child: Padding(
                           padding: const EdgeInsets.all(6),
-                          child: Icon(CupertinoIcons.ellipsis_circle,
-                              size: 22, color: Ios.label3(context)),
+                          child: Icon(
+                            CupertinoIcons.ellipsis_circle,
+                            size: 22,
+                            color: Ios.label3(context),
+                          ),
                         ),
                       ),
                       const SizedBox(width: 2),
-                      Icon(CupertinoIcons.chevron_right,
-                          size: 16, color: Ios.label3(context)),
+                      Icon(
+                        CupertinoIcons.chevron_right,
+                        size: 16,
+                        color: Ios.label3(context),
+                      ),
                     ],
                   ),
                   onTap: () => _showDetail(context, record),

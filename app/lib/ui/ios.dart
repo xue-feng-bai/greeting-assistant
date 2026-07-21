@@ -558,6 +558,123 @@ Future<T?> showIosActionSheet<T>(
   );
 }
 
+/// 适合长名称和多选项的底部选择面板。
+class IosSelectionOption<T> {
+  final T value;
+  final String label;
+  final String? detail;
+
+  const IosSelectionOption({
+    required this.value,
+    required this.label,
+    this.detail,
+  });
+}
+
+Future<T?> showIosSelectionSheet<T>(
+  BuildContext context, {
+  required String title,
+  required List<IosSelectionOption<T>> options,
+  T? selectedValue,
+}) {
+  return showCupertinoModalPopup<T>(
+    context: context,
+    builder: (sheetContext) => Align(
+      alignment: Alignment.bottomCenter,
+      child: CupertinoPopupSurface(
+        child: SafeArea(
+          top: false,
+          child: SizedBox(
+            height: MediaQuery.sizeOf(sheetContext).height * 0.58,
+            child: Column(
+              children: [
+                SizedBox(
+                  height: 54,
+                  child: Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      Text(title, style: Ios.headline(sheetContext)),
+                      Positioned(
+                        right: 8,
+                        child: CupertinoButton(
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                          onPressed: () => Navigator.of(sheetContext).pop(),
+                          child: const Text('取消'),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Container(height: 0.5, color: Ios.separator(sheetContext)),
+                Expanded(
+                  child: ListView.separated(
+                    padding: EdgeInsets.zero,
+                    itemCount: options.length,
+                    separatorBuilder: (_, _) => Padding(
+                      padding: const EdgeInsets.only(left: 16),
+                      child: Container(
+                        height: 0.5,
+                        color: Ios.separator(sheetContext),
+                      ),
+                    ),
+                    itemBuilder: (context, index) {
+                      final option = options[index];
+                      final selected = option.value == selectedValue;
+                      return CupertinoButton(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 11,
+                        ),
+                        onPressed: () =>
+                            Navigator.of(sheetContext).pop(option.value),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    option.label,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: Ios.body(sheetContext).copyWith(
+                                      color: Ios.label(sheetContext),
+                                    ),
+                                  ),
+                                  if (option.detail case final detail?) ...[
+                                    const SizedBox(height: 3),
+                                    Text(
+                                      detail,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: Ios.footnote(sheetContext),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            if (selected)
+                              Icon(
+                                CupertinoIcons.check_mark,
+                                size: 20,
+                                color: Ios.accent(sheetContext),
+                              ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
 /// 右上角圆形加号按钮（iOS 大标题页常用）。
 class IosAddButton extends StatelessWidget {
   final VoidCallback onPressed;

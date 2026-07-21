@@ -7,7 +7,6 @@ import 'providers/history_provider.dart';
 import 'providers/resume_provider.dart';
 import 'providers/settings_provider.dart';
 import 'providers/system_prompt_provider.dart';
-import 'providers/template_provider.dart';
 import 'ui/ios.dart';
 
 void main() {
@@ -66,7 +65,6 @@ class GreetingAssistantApp extends StatelessWidget {
       providers: [
         ChangeNotifierProvider(create: (_) => SettingsProvider()..load()),
         ChangeNotifierProvider(create: (_) => ResumeProvider()..load()),
-        ChangeNotifierProvider(create: (_) => TemplateProvider()..load()),
         ChangeNotifierProvider(create: (_) => SystemPromptProvider()..load()),
         ChangeNotifierProvider(create: (_) => HistoryProvider()..load()),
       ],

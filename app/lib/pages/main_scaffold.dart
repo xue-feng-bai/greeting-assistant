@@ -168,8 +168,8 @@ class _MainScaffoldState extends State<MainScaffold> {
             label: '简历',
           ),
           BottomNavigationBarItem(
-            icon: Icon(CupertinoIcons.square_stack_3d_up),
-            label: '模板',
+            icon: Icon(CupertinoIcons.text_quote),
+            label: '提示词',
           ),
           BottomNavigationBarItem(
             icon: Icon(CupertinoIcons.clock),

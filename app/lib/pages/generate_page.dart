@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -9,14 +11,14 @@ import '../providers/history_provider.dart';
 import '../providers/resume_provider.dart';
 import '../providers/settings_provider.dart';
 import '../providers/system_prompt_provider.dart';
-import '../providers/template_provider.dart';
 import '../services/llm_service.dart';
 import '../services/ocr_service.dart';
 import '../services/settings_service.dart';
 import '../ui/ios.dart';
+import '../utils/history_summary.dart';
 import '../utils/prompt_builder.dart';
 
-/// 首页 / 生成页：选图 → OCR → 编辑 JD → 选简历选风格 → 生成 → 结果卡片。
+/// 首页 / 生成页：选图 → OCR → 编辑 JD → 选简历和系统提示词 → 生成。
 class GeneratePage extends StatefulWidget {
   const GeneratePage({super.key});
 
@@ -35,7 +37,6 @@ class GeneratePageState extends State<GeneratePage> {
   String? _ocrHint;
   bool _ocrHintIsSuccess = false;
 
-  String _templateKey = 'builtin_0';
   String _systemPromptKey = 'builtin_0';
   int? _selectedResumeId; // null 表示跟随「最近使用」
 
@@ -43,7 +44,6 @@ class GeneratePageState extends State<GeneratePage> {
   List<String> _results = [];
   String? _genError;
   String? _usedResumeName;
-  String? _usedStyleName;
   String? _usedSystemPromptName;
 
   /// 生成对话：user 为基础 prompt，后续 assistant/user 用于微调。
@@ -140,8 +140,6 @@ class GeneratePageState extends State<GeneratePage> {
       return;
     }
 
-    final templates = context.read<TemplateProvider>();
-    final style = templates.resolve(_templateKey);
     final systemPrompt = context.read<SystemPromptProvider>().resolve(
       _systemPromptKey,
     );
@@ -157,7 +155,6 @@ class GeneratePageState extends State<GeneratePage> {
       if (tweakInstruction == null) {
         // 首次生成 / 重新生成：重建对话
         final prompt = buildGreetingPrompt(
-          styleContent: style.content,
           jd: jd,
           resume: resume.content,
           extra: _extraController.text,
@@ -185,19 +182,20 @@ class GeneratePageState extends State<GeneratePage> {
         _results = variants;
         _generating = false;
         _usedResumeName = resume.name;
-        _usedStyleName = style.name;
         _usedSystemPromptName = systemPrompt.name;
       });
       // 记录最近使用的简历
       if (resume.id != null) resumes.markUsed(resume.id!);
       // 每次生成自动存历史
-      await context.read<HistoryProvider>().add(
-        jdSummary: summarizeJd(jd),
+      await _saveHistoryAndSummarize(
+        settings: settings,
+        apiKey: apiKey,
+        jd: jd,
         resumeName: resume.name,
-        styleName: tweakInstruction == null
-            ? '${style.name} · ${systemPrompt.name}'
-            : '${style.name} · ${systemPrompt.name}（$tweakInstruction）',
-        result: formatGreetingVariants(variants),
+        promptName: tweakInstruction == null
+            ? systemPrompt.name
+            : '${systemPrompt.name}（$tweakInstruction）',
+        variants: variants,
       );
     } on LlmException catch (e) {
       if (!mounted) return;
@@ -268,12 +266,16 @@ class GeneratePageState extends State<GeneratePage> {
       });
       final resumes = context.read<ResumeProvider>();
       final resume = resumes.byId(_selectedResumeId) ?? resumes.defaultResume;
-      final style = context.read<TemplateProvider>().resolve(_templateKey);
-      await context.read<HistoryProvider>().add(
-        jdSummary: summarizeJd(_jdController.text),
+      final prompt = context.read<SystemPromptProvider>().resolve(
+        _systemPromptKey,
+      );
+      await _saveHistoryAndSummarize(
+        settings: settings,
+        apiKey: apiKey,
+        jd: _jdController.text,
         resumeName: resume?.name ?? '未知简历',
-        styleName: style.name,
-        result: formatGreetingVariants(variants),
+        promptName: prompt.name,
+        variants: variants,
       );
     } on LlmException catch (e) {
       if (!mounted) return;
@@ -290,6 +292,67 @@ class GeneratePageState extends State<GeneratePage> {
     }
   }
 
+  Future<void> _saveHistoryAndSummarize({
+    required SettingsProvider settings,
+    required String apiKey,
+    required String jd,
+    required String resumeName,
+    required String promptName,
+    required List<String> variants,
+  }) async {
+    final history = context.read<HistoryProvider>();
+    final id = await history.add(
+      jdSummary: summarizeJd(jd),
+      resumeName: resumeName,
+      promptName: promptName,
+      result: formatGreetingVariants(variants),
+    );
+    unawaited(
+      _summarizeHistory(
+        history: history,
+        id: id,
+        jd: jd,
+        baseUrl: settings.baseUrl,
+        apiKey: apiKey,
+        model: settings.model,
+      ),
+    );
+  }
+
+  Future<void> _summarizeHistory({
+    required HistoryProvider history,
+    required int id,
+    required String jd,
+    required String baseUrl,
+    required String apiKey,
+    required String model,
+  }) async {
+    try {
+      final raw = await LlmService.instance.chat(
+        baseUrl: baseUrl,
+        apiKey: apiKey,
+        model: model,
+        messages: buildHistorySummaryMessages(jd),
+        temperature: 0.1,
+      );
+      final metadata = parseJobMetadata(raw);
+      if (metadata == null) {
+        await history.markSummaryFailed(id);
+        return;
+      }
+      await history.updateMetadata(
+        id,
+        jobTitle: metadata.jobTitle,
+        jobSummary: metadata.jobSummary,
+        companyName: metadata.companyName,
+        recruiterName: metadata.recruiterName,
+      );
+    } catch (e) {
+      debugPrint('历史岗位信息整理失败：$e');
+      await history.markSummaryFailed(id);
+    }
+  }
+
   Future<void> _copyResult(String text) async {
     await Clipboard.setData(ClipboardData(text: text));
     _toast('已复制，去招聘 App 粘贴吧');
@@ -300,54 +363,51 @@ class GeneratePageState extends State<GeneratePage> {
     showIosToast(context, message);
   }
 
-  /// 选择简历（iOS ActionSheet）。
+  /// 选择简历：使用可滚动、带安全区的专用面板，避免长名称和多条记录遮挡。
   Future<void> _pickResume() async {
     final resumes = context.read<ResumeProvider>();
     if (resumes.resumes.isEmpty) {
       _toast('请先到「简历」页添加一份简历');
       return;
     }
-    final value = await showIosActionSheet<int?>(
+    final effectiveId =
+        (resumes.byId(_selectedResumeId) ?? resumes.defaultResume)?.id;
+    final value = await showIosSelectionSheet<int>(
       context,
       title: '使用简历',
-      actions: [
+      selectedValue: effectiveId,
+      options: [
         for (final r in resumes.resumes)
-          IosSheetAction(
-            value: r.id,
-            label: r.id == resumes.lastUsedId ? '${r.name}（最近）' : r.name,
+          IosSelectionOption(
+            value: r.id!,
+            label: r.name,
+            detail: r.id == resumes.lastUsedId ? '最近使用' : null,
           ),
       ],
     );
     if (value != null) setState(() => _selectedResumeId = value);
   }
 
-  /// 选择风格模板（iOS ActionSheet）。
-  Future<void> _pickTemplate() async {
-    final templates = context.read<TemplateProvider>();
-    final value = await showIosActionSheet<String>(
-      context,
-      title: '风格模板',
-      actions: [
-        for (var i = 0; i < templates.builtinCount; i++)
-          IosSheetAction(value: 'builtin_$i', label: templates.builtinName(i)),
-        for (final t in templates.customs)
-          IosSheetAction(value: 'custom_${t.id}', label: t.name),
-      ],
-    );
-    if (value != null) setState(() => _templateKey = value);
-  }
-
   /// 选择系统提示词；选中后持久化，后续默认继续使用。
   Future<void> _pickSystemPrompt() async {
     final prompts = context.read<SystemPromptProvider>();
-    final value = await showIosActionSheet<String>(
+    final value = await showIosSelectionSheet<String>(
       context,
       title: '系统提示词',
-      actions: [
+      selectedValue: prompts.resolve(_systemPromptKey).key,
+      options: [
         for (var i = 0; i < prompts.builtinCount; i++)
-          IosSheetAction(value: 'builtin_$i', label: prompts.builtinName(i)),
+          IosSelectionOption(
+            value: 'builtin_$i',
+            label: prompts.builtinName(i),
+            detail: '内置提示词',
+          ),
         for (final prompt in prompts.customs)
-          IosSheetAction(value: 'custom_${prompt.id}', label: prompt.name),
+          IosSelectionOption(
+            value: 'custom_${prompt.id}',
+            label: prompt.name,
+            detail: '自定义提示词',
+          ),
       ],
     );
     if (value == null) return;
@@ -359,13 +419,11 @@ class GeneratePageState extends State<GeneratePage> {
   Widget build(BuildContext context) {
     final settings = context.watch<SettingsProvider>();
     final resumes = context.watch<ResumeProvider>();
-    final templates = context.watch<TemplateProvider>();
     final systemPrompts = context.watch<SystemPromptProvider>();
 
     // 默认简历：未手动选择时跟随「最近使用」
     final effectiveResume =
         resumes.byId(_selectedResumeId) ?? resumes.defaultResume;
-    final effectiveTemplate = templates.resolve(_templateKey);
     final effectiveSystemPrompt = systemPrompts.resolve(_systemPromptKey);
 
     return IosPage(
@@ -441,33 +499,12 @@ class GeneratePageState extends State<GeneratePage> {
               trailing: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Flexible(
+                  ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth: MediaQuery.sizeOf(context).width * 0.46,
+                    ),
                     child: Text(
                       effectiveResume?.name ?? '未选择',
-                      style: Ios.body(
-                        context,
-                      ).copyWith(color: Ios.label2(context)),
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  const SizedBox(width: 4),
-                  Icon(
-                    CupertinoIcons.chevron_up_chevron_down,
-                    size: 14,
-                    color: Ios.label3(context),
-                  ),
-                ],
-              ),
-            ),
-            IosRow(
-              title: '风格模板',
-              onTap: _pickTemplate,
-              trailing: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Flexible(
-                    child: Text(
-                      effectiveTemplate.name,
                       style: Ios.body(
                         context,
                       ).copyWith(color: Ios.label2(context)),
@@ -560,8 +597,7 @@ class GeneratePageState extends State<GeneratePage> {
             children: [
               IosRow(
                 title: '简历：${_usedResumeName ?? ''}',
-                subtitle:
-                    '风格：${_usedStyleName ?? ''} · 提示词：${_usedSystemPromptName ?? ''}',
+                subtitle: '提示词：${_usedSystemPromptName ?? ''}',
               ),
             ],
           ),

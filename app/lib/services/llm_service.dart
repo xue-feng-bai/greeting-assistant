@@ -45,11 +45,16 @@ class LlmService {
     required String apiKey,
     required String model,
     required List<Map<String, String>> messages,
+    double temperature = 0.7,
   }) async {
     try {
       final response = await _buildDio(baseUrl).post<Map<String, dynamic>>(
         '/chat/completions',
-        data: {'model': model, 'messages': messages, 'temperature': 0.7},
+        data: {
+          'model': model,
+          'messages': messages,
+          'temperature': temperature,
+        },
         options: Options(headers: {'Authorization': 'Bearer $apiKey'}),
       );
       final data = response.data;

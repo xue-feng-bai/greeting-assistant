@@ -96,7 +96,7 @@ class _SystemPromptEditPageState extends State<SystemPromptEditPage> {
                 ),
                 child: Text(
                   '系统提示词用来定义 AI 的角色、判断标准和写作原则。'
-                  '岗位 JD、简历、风格和「生成两版」的格式要求会由 App 自动补充，不需要重复粘贴。',
+                  '岗位 JD、简历、补充要求和「生成两版」的格式会由 App 自动补充，不需要重复粘贴。',
                   style: Ios.footnote(context),
                 ),
               ),

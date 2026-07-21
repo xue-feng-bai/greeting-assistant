@@ -35,38 +35,6 @@ class Resume {
       );
 }
 
-/// 自定义风格模板数据模型（内置模板见 constants.dart）。
-class StyleTemplate {
-  final int? id;
-  final String name;
-
-  /// Prompt 模板文本。若包含 {jd}/{resume} 变量则作为完整模板使用，
-  /// 否则作为风格要求填入内置 system prompt 的 {style} 占位。
-  final String content;
-  final int updatedAt;
-
-  const StyleTemplate({
-    this.id,
-    required this.name,
-    required this.content,
-    required this.updatedAt,
-  });
-
-  Map<String, Object?> toMap() => {
-    'id': id,
-    'name': name,
-    'content': content,
-    'updated_at': updatedAt,
-  };
-
-  factory StyleTemplate.fromMap(Map<String, Object?> map) => StyleTemplate(
-    id: map['id'] as int?,
-    name: map['name'] as String,
-    content: map['content'] as String,
-    updatedAt: map['updated_at'] as int,
-  );
-}
-
 /// 用户自定义的系统提示词。
 class SystemPrompt {
   final int? id;
@@ -104,16 +72,26 @@ class HistoryRecord {
   /// 岗位 JD 摘要（取识别文本前若干字）。
   final String jdSummary;
   final String resumeName;
-  final String styleName;
+  final String promptName;
   final String result;
+  final String? jobTitle;
+  final String? jobSummary;
+  final String? companyName;
+  final String? recruiterName;
+  final String summaryStatus;
 
   const HistoryRecord({
     this.id,
     required this.createdAt,
     required this.jdSummary,
     required this.resumeName,
-    required this.styleName,
+    required this.promptName,
     required this.result,
+    this.jobTitle,
+    this.jobSummary,
+    this.companyName,
+    this.recruiterName,
+    this.summaryStatus = 'pending',
   });
 
   Map<String, Object?> toMap() => {
@@ -121,8 +99,14 @@ class HistoryRecord {
     'created_at': createdAt,
     'jd_summary': jdSummary,
     'resume_name': resumeName,
-    'style_name': styleName,
+    // 沿用旧列名，避免已有用户数据做破坏性迁移。
+    'style_name': promptName,
     'result': result,
+    'job_title': jobTitle,
+    'job_summary': jobSummary,
+    'company_name': companyName,
+    'recruiter_name': recruiterName,
+    'summary_status': summaryStatus,
   };
 
   factory HistoryRecord.fromMap(Map<String, Object?> map) => HistoryRecord(
@@ -130,7 +114,12 @@ class HistoryRecord {
     createdAt: map['created_at'] as int,
     jdSummary: map['jd_summary'] as String,
     resumeName: map['resume_name'] as String,
-    styleName: map['style_name'] as String,
+    promptName: map['style_name'] as String,
     result: map['result'] as String,
+    jobTitle: map['job_title'] as String?,
+    jobSummary: map['job_summary'] as String?,
+    companyName: map['company_name'] as String?,
+    recruiterName: map['recruiter_name'] as String?,
+    summaryStatus: (map['summary_status'] as String?) ?? 'legacy',
   );
 }

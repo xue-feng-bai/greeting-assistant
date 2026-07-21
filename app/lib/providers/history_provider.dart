@@ -14,19 +14,45 @@ class HistoryProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> add({
+  Future<int> add({
     required String jdSummary,
     required String resumeName,
-    required String styleName,
+    required String promptName,
     required String result,
   }) async {
-    await DbHelper.instance.insertHistory(HistoryRecord(
-      createdAt: DateTime.now().millisecondsSinceEpoch,
-      jdSummary: jdSummary,
-      resumeName: resumeName,
-      styleName: styleName,
-      result: result,
-    ));
+    final id = await DbHelper.instance.insertHistory(
+      HistoryRecord(
+        createdAt: DateTime.now().millisecondsSinceEpoch,
+        jdSummary: jdSummary,
+        resumeName: resumeName,
+        promptName: promptName,
+        result: result,
+      ),
+    );
+    await load();
+    return id;
+  }
+
+  Future<void> updateMetadata(
+    int id, {
+    String? jobTitle,
+    String? jobSummary,
+    String? companyName,
+    String? recruiterName,
+  }) async {
+    await DbHelper.instance.updateHistoryMetadata(
+      id,
+      jobTitle: jobTitle,
+      jobSummary: jobSummary,
+      companyName: companyName,
+      recruiterName: recruiterName,
+      summaryStatus: 'completed',
+    );
+    await load();
+  }
+
+  Future<void> markSummaryFailed(int id) async {
+    await DbHelper.instance.updateHistoryMetadata(id, summaryStatus: 'failed');
     await load();
   }
 

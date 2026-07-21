@@ -3,13 +3,13 @@ import 'package:sqflite/sqflite.dart';
 
 import '../models/models.dart';
 
-/// sqflite 本地数据库：简历、自定义模板、历史记录。
+/// sqflite 本地数据库：简历、系统提示词、历史记录。
 class DbHelper {
   DbHelper._();
   static final DbHelper instance = DbHelper._();
 
   static const _dbName = 'greeting_assistant.db';
-  static const _dbVersion = 2;
+  static const _dbVersion = 3;
 
   Database? _db;
 
@@ -44,13 +44,35 @@ class DbHelper {
             jd_summary TEXT NOT NULL,
             resume_name TEXT NOT NULL,
             style_name TEXT NOT NULL,
-            result TEXT NOT NULL
+            result TEXT NOT NULL,
+            job_title TEXT,
+            job_summary TEXT,
+            company_name TEXT,
+            recruiter_name TEXT,
+            summary_status TEXT NOT NULL DEFAULT 'legacy'
           )
         ''');
         await _createSystemPromptsTable(database);
       },
       onUpgrade: (database, oldVersion, newVersion) async {
         if (oldVersion < 2) await _createSystemPromptsTable(database);
+        if (oldVersion < 3) {
+          await database.execute(
+            'ALTER TABLE history ADD COLUMN job_title TEXT',
+          );
+          await database.execute(
+            'ALTER TABLE history ADD COLUMN job_summary TEXT',
+          );
+          await database.execute(
+            'ALTER TABLE history ADD COLUMN company_name TEXT',
+          );
+          await database.execute(
+            'ALTER TABLE history ADD COLUMN recruiter_name TEXT',
+          );
+          await database.execute(
+            "ALTER TABLE history ADD COLUMN summary_status TEXT NOT NULL DEFAULT 'legacy'",
+          );
+        }
       },
     );
   }
@@ -85,29 +107,6 @@ class DbHelper {
   Future<int> deleteResume(int id) async =>
       (await db).delete('resumes', where: 'id = ?', whereArgs: [id]);
 
-  // ---------- 自定义模板 ----------
-
-  Future<List<StyleTemplate>> getTemplates() async {
-    final rows = await (await db).query(
-      'templates',
-      orderBy: 'updated_at DESC',
-    );
-    return rows.map(StyleTemplate.fromMap).toList();
-  }
-
-  Future<int> insertTemplate(StyleTemplate template) async =>
-      (await db).insert('templates', template.toMap()..remove('id'));
-
-  Future<int> updateTemplate(StyleTemplate template) async => (await db).update(
-    'templates',
-    template.toMap()..remove('id'),
-    where: 'id = ?',
-    whereArgs: [template.id],
-  );
-
-  Future<int> deleteTemplate(int id) async =>
-      (await db).delete('templates', where: 'id = ?', whereArgs: [id]);
-
   // ---------- 系统提示词 ----------
 
   Future<List<SystemPrompt>> getSystemPrompts() async {
@@ -141,6 +140,26 @@ class DbHelper {
 
   Future<int> insertHistory(HistoryRecord record) async =>
       (await db).insert('history', record.toMap()..remove('id'));
+
+  Future<int> updateHistoryMetadata(
+    int id, {
+    String? jobTitle,
+    String? jobSummary,
+    String? companyName,
+    String? recruiterName,
+    required String summaryStatus,
+  }) async => (await db).update(
+    'history',
+    {
+      'job_title': jobTitle,
+      'job_summary': jobSummary,
+      'company_name': companyName,
+      'recruiter_name': recruiterName,
+      'summary_status': summaryStatus,
+    },
+    where: 'id = ?',
+    whereArgs: [id],
+  );
 
   Future<int> deleteHistory(int id) async =>
       (await db).delete('history', where: 'id = ?', whereArgs: [id]);
