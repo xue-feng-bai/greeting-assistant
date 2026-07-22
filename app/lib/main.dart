@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:ui';
+
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -7,10 +10,41 @@ import 'providers/history_provider.dart';
 import 'providers/resume_provider.dart';
 import 'providers/settings_provider.dart';
 import 'providers/system_prompt_provider.dart';
+import 'services/diagnostic_logger.dart';
 import 'ui/ios.dart';
 
 void main() {
-  runApp(const GreetingAssistantApp());
+  runZonedGuarded(
+    () async {
+      WidgetsFlutterBinding.ensureInitialized();
+      final logger = DiagnosticLogger.instance;
+      await logger.initialize(appVersion: '2.0.1+3');
+      FlutterError.onError = (details) {
+        logger.error(
+          'flutter.framework.error',
+          fields: {
+            'library': details.library,
+            'context': details.context?.toDescription(),
+          },
+          error: details.exception,
+          stackTrace: details.stack,
+        );
+        FlutterError.presentError(details);
+      };
+      PlatformDispatcher.instance.onError = (error, stack) {
+        logger.error('flutter.platform.error', error: error, stackTrace: stack);
+        return true;
+      };
+      runApp(const GreetingAssistantApp());
+    },
+    (error, stack) {
+      DiagnosticLogger.instance.error(
+        'dart.zone.uncaught',
+        error: error,
+        stackTrace: stack,
+      );
+    },
+  );
 }
 
 class GreetingAssistantApp extends StatelessWidget {

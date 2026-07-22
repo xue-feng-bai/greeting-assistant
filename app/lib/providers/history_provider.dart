@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 
 import '../models/models.dart';
 import '../services/db_helper.dart';
+import '../services/diagnostic_logger.dart';
 
 /// 历史记录状态。
 class HistoryProvider extends ChangeNotifier {
@@ -9,9 +10,24 @@ class HistoryProvider extends ChangeNotifier {
   bool loaded = false;
 
   Future<void> load() async {
-    records = await DbHelper.instance.getHistory();
-    loaded = true;
-    notifyListeners();
+    final stopwatch = Stopwatch()..start();
+    try {
+      records = await DbHelper.instance.getHistory();
+      loaded = true;
+      DiagnosticLogger.instance.debug('history.load.completed', {
+        'record_count': records.length,
+        'elapsed_ms': stopwatch.elapsedMilliseconds,
+      });
+      notifyListeners();
+    } catch (error, stack) {
+      DiagnosticLogger.instance.error(
+        'history.load.failure',
+        fields: {'elapsed_ms': stopwatch.elapsedMilliseconds},
+        error: error,
+        stackTrace: stack,
+      );
+      rethrow;
+    }
   }
 
   Future<int> add({
@@ -53,11 +69,17 @@ class HistoryProvider extends ChangeNotifier {
 
   Future<void> markSummaryFailed(int id) async {
     await DbHelper.instance.updateHistoryMetadata(id, summaryStatus: 'failed');
+    DiagnosticLogger.instance.warning('history.summary.status_failed', {
+      'history_id': id,
+    });
     await load();
   }
 
   Future<void> delete(int id) async {
     await DbHelper.instance.deleteHistory(id);
+    DiagnosticLogger.instance.info('history.record.deleted', {
+      'history_id': id,
+    });
     await load();
   }
 }

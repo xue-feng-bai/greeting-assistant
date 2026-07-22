@@ -1,5 +1,7 @@
 import 'package:dio/dio.dart';
 
+import 'diagnostic_logger.dart';
+
 /// 部分推理模型（如 MiniMax-M3）会把思考过程放在
 /// `<think>...</think>` 后再返回正文。App 只展示和复制最终答案。
 String normalizeLlmContent(String raw) {
@@ -14,7 +16,11 @@ String normalizeLlmContent(String raw) {
 /// LLM 调用异常，携带可读错误信息。
 class LlmException implements Exception {
   final String message;
-  const LlmException(this.message);
+  final String? requestId;
+  const LlmException(this.message, {this.requestId});
+
+  String get diagnosticMessage =>
+      requestId == null ? message : '$message\n诊断编号：$requestId';
 
   @override
   String toString() => message;
@@ -46,7 +52,30 @@ class LlmService {
     required String model,
     required List<Map<String, String>> messages,
     double temperature = 0.7,
+    String purpose = 'general',
+    String? traceId,
   }) async {
+    final logger = DiagnosticLogger.instance;
+    final requestId = logger.nextId('llm');
+    final stopwatch = Stopwatch()..start();
+    final endpoint = _safeEndpoint(baseUrl);
+    logger.info('llm.request.start', {
+      'request_id': requestId,
+      'trace_id': traceId,
+      'purpose': purpose,
+      'endpoint': endpoint,
+      'model': model,
+      'temperature': temperature,
+      'message_count': messages.length,
+      'message_roles': messages
+          .map((item) => item['role'] ?? 'unknown')
+          .toList(),
+      'message_char_counts': messages
+          .map((item) => item['content']?.length ?? 0)
+          .toList(),
+      'timeout_seconds': 30,
+      'api_key_present': apiKey.isNotEmpty,
+    });
     try {
       final response = await _buildDio(baseUrl).post<Map<String, dynamic>>(
         '/chat/completions',
@@ -64,11 +93,65 @@ class LlmService {
           ? null
           : normalizeLlmContent(rawContent);
       if (content == null || content.isEmpty) {
-        throw const LlmException('接口返回内容为空，请检查模型名称是否正确');
+        logger.error(
+          'llm.response.empty',
+          fields: {
+            'request_id': requestId,
+            'trace_id': traceId,
+            'purpose': purpose,
+            'status_code': response.statusCode,
+            'elapsed_ms': stopwatch.elapsedMilliseconds,
+            'raw_content_chars': rawContent?.length ?? 0,
+          },
+        );
+        throw LlmException('接口返回内容为空，请检查模型名称是否正确', requestId: requestId);
       }
+      logger.info('llm.request.success', {
+        'request_id': requestId,
+        'trace_id': traceId,
+        'purpose': purpose,
+        'status_code': response.statusCode,
+        'elapsed_ms': stopwatch.elapsedMilliseconds,
+        'raw_content_chars': rawContent?.length ?? 0,
+        'normalized_content_chars': content.length,
+        'think_chars_removed': (rawContent?.length ?? 0) - content.length,
+      });
       return content;
     } on DioException catch (e) {
-      throw LlmException(_readableError(e));
+      final readable = _readableError(e);
+      logger.error(
+        'llm.request.failure',
+        fields: {
+          'request_id': requestId,
+          'trace_id': traceId,
+          'purpose': purpose,
+          'endpoint': endpoint,
+          'model': model,
+          'elapsed_ms': stopwatch.elapsedMilliseconds,
+          'dio_type': e.type.name,
+          'status_code': e.response?.statusCode,
+          'provider_error_code': _providerErrorCode(e),
+          'network_message': e.message,
+        },
+        error: e.error,
+        stackTrace: e.stackTrace,
+      );
+      throw LlmException(readable, requestId: requestId);
+    } on LlmException {
+      rethrow;
+    } catch (e, stack) {
+      logger.error(
+        'llm.request.unexpected_failure',
+        fields: {
+          'request_id': requestId,
+          'trace_id': traceId,
+          'purpose': purpose,
+          'elapsed_ms': stopwatch.elapsedMilliseconds,
+        },
+        error: e,
+        stackTrace: stack,
+      );
+      rethrow;
     }
   }
 
@@ -87,11 +170,33 @@ class LlmService {
         messages: [
           {'role': 'user', 'content': '你好，回复一个字即可'},
         ],
+        purpose: 'settings_connection_test',
       );
       return null;
     } on LlmException catch (e) {
-      return e.message;
+      return e.diagnosticMessage;
     }
+  }
+
+  String _safeEndpoint(String baseUrl) {
+    final uri = Uri.tryParse(baseUrl);
+    if (uri == null || uri.host.isEmpty) return '<invalid-url>';
+    final port = uri.hasPort ? ':${uri.port}' : '';
+    return '${uri.scheme}://${uri.host}$port${uri.path}';
+  }
+
+  String? _providerErrorCode(DioException exception) {
+    final data = exception.response?.data;
+    if (data is Map) {
+      final error = data['error'];
+      if (error is Map) {
+        final code = error['code']?.toString();
+        final type = error['type']?.toString();
+        return [code, type].whereType<String>().join(' | ');
+      }
+      return data['code']?.toString();
+    }
+    return null;
   }
 
   String _readableError(DioException e) {

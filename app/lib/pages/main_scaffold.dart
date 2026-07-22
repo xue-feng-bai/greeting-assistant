@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:share_handler/share_handler.dart';
 
 import '../services/floating_ball_channel.dart';
+import '../services/diagnostic_logger.dart';
 import '../services/settings_service.dart';
 import '../ui/ios.dart';
 import 'generate_page.dart';
@@ -21,7 +22,8 @@ class MainScaffold extends StatefulWidget {
   State<MainScaffold> createState() => _MainScaffoldState();
 }
 
-class _MainScaffoldState extends State<MainScaffold> {
+class _MainScaffoldState extends State<MainScaffold>
+    with WidgetsBindingObserver {
   int _index = 0;
   final _generateKey = GlobalKey<GeneratePageState>();
   StreamSubscription<SharedMedia>? _shareSub;
@@ -29,6 +31,8 @@ class _MainScaffoldState extends State<MainScaffold> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    DiagnosticLogger.instance.info('app.main_scaffold.initialized');
     _initShareReceiver();
     _initFloatingBall();
     WidgetsBinding.instance.addPostFrameCallback((_) => _maybeShowOnboarding());
@@ -49,17 +53,30 @@ class _MainScaffoldState extends State<MainScaffold> {
       // 开关开启但服务未存活（如 App 重启后）：自动恢复，
       // 系统会再弹一次截屏授权——这是 MediaProjection 的系统限制。
       final enabled = await SettingsService.instance.isFloatingBallEnabled();
-      if (enabled && !await channel.isRunning()) {
+      final running = await channel.isRunning();
+      DiagnosticLogger.instance.info('floating_ball.restore.checked', {
+        'preference_enabled': enabled,
+        'service_running': running,
+        'pending_frame_count': pending.length,
+      });
+      if (enabled && !running) {
         await channel.start();
       }
-    } catch (e) {
-      debugPrint('悬浮球初始化失败：$e');
+    } catch (e, stack) {
+      DiagnosticLogger.instance.error(
+        'floating_ball.restore.failure',
+        error: e,
+        stackTrace: stack,
+      );
     }
   }
 
   /// 把图片路径送进生成页 OCR 流程（分享与悬浮球共用）。
   void _routeImageToGenerate(List<String> paths) {
     if (!mounted) return;
+    DiagnosticLogger.instance.info('navigation.route_capture_to_generate', {
+      'frame_count': paths.length,
+    });
     setState(() => _index = 0);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _generateKey.currentState?.handleSharedImages(paths);
@@ -70,19 +87,37 @@ class _MainScaffoldState extends State<MainScaffold> {
   Future<void> _initShareReceiver() async {
     try {
       final initial = await ShareHandler.instance.getInitialSharedMedia();
+      DiagnosticLogger.instance.info('share_receiver.initialized', {
+        'has_initial_media': initial != null,
+      });
       if (initial != null) _handleSharedMedia(initial);
       _shareSub = ShareHandler.instance.sharedMediaStream.listen(
         _handleSharedMedia,
-        onError: (Object e) => debugPrint('接收分享失败：$e'),
+        onError: (Object e, StackTrace stack) =>
+            DiagnosticLogger.instance.error(
+              'share_receiver.stream_failure',
+              error: e,
+              stackTrace: stack,
+            ),
       );
-    } catch (e) {
-      debugPrint('初始化分享接收失败：$e');
+    } catch (e, stack) {
+      DiagnosticLogger.instance.error(
+        'share_receiver.init_failure',
+        error: e,
+        stackTrace: stack,
+      );
     }
   }
 
   void _handleSharedMedia(SharedMedia media) {
     final attachments = media.attachments;
-    if (attachments == null) return;
+    if (attachments == null) {
+      DiagnosticLogger.instance.warning('share_receiver.empty_media');
+      return;
+    }
+    DiagnosticLogger.instance.info('share_receiver.media_received', {
+      'attachment_count': attachments.length,
+    });
     for (final attachment in attachments) {
       final path = attachment?.path;
       if (attachment != null &&
@@ -92,6 +127,9 @@ class _MainScaffoldState extends State<MainScaffold> {
         return;
       }
     }
+    DiagnosticLogger.instance.warning('share_receiver.no_supported_image', {
+      'attachment_count': attachments.length,
+    });
   }
 
   /// 首次启动引导。
@@ -134,8 +172,17 @@ class _MainScaffoldState extends State<MainScaffold> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _shareSub?.cancel();
+    DiagnosticLogger.instance.info('app.main_scaffold.disposed');
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    DiagnosticLogger.instance.info('app.lifecycle.changed', {
+      'state': state.name,
+    });
   }
 
   @override
@@ -152,7 +199,13 @@ class _MainScaffoldState extends State<MainScaffold> {
       body: IndexedStack(index: _index, children: pages),
       bottomNavigationBar: CupertinoTabBar(
         currentIndex: _index,
-        onTap: (i) => setState(() => _index = i),
+        onTap: (i) {
+          DiagnosticLogger.instance.info('navigation.tab.changed', {
+            'from_index': _index,
+            'to_index': i,
+          });
+          setState(() => _index = i);
+        },
         activeColor: Ios.accent(context),
         inactiveColor: Ios.label3(context),
         backgroundColor: Ios.card(context),

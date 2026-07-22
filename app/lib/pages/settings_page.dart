@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../providers/settings_provider.dart';
+import '../services/diagnostic_logger.dart';
 import '../services/floating_ball_channel.dart';
 import '../services/settings_service.dart';
 import '../ui/ios.dart';
@@ -80,6 +81,9 @@ class _SettingsPageState extends State<SettingsPage> {
     setState(() => _floatingBallBusy = true);
     final channel = FloatingBallChannel.instance;
     final svc = SettingsService.instance;
+    DiagnosticLogger.instance.info('settings.floating_ball.toggle', {
+      'turn_on': turnOn,
+    });
     try {
       if (!turnOn) {
         await channel.stop();
@@ -110,7 +114,13 @@ class _SettingsPageState extends State<SettingsPage> {
       } else {
         if (mounted) _toast('已取消截屏授权，悬浮球未开启');
       }
-    } on PlatformException catch (e) {
+    } on PlatformException catch (e, stack) {
+      DiagnosticLogger.instance.error(
+        'settings.floating_ball.toggle_failure',
+        fields: {'turn_on': turnOn, 'platform_code': e.code},
+        error: e.message,
+        stackTrace: stack,
+      );
       if (mounted) _toast('开启失败：${e.message ?? e.code}');
     } finally {
       if (mounted) setState(() => _floatingBallBusy = false);
@@ -264,6 +274,22 @@ class _SettingsPageState extends State<SettingsPage> {
                 activeTrackColor: Ios.green(context),
                 onChanged: _floatingBallBusy ? null : _toggleFloatingBall,
               ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 24),
+        IosGroup(
+          header: '诊断日志',
+          footer: '日志保存在 App 私有目录，可通过 USB 调试读取；自动轮转，最多约 12 MB。',
+          children: [
+            IosRow(
+              leading: Icon(
+                CupertinoIcons.doc_text_search,
+                color: Ios.accent(context),
+                size: 22,
+              ),
+              title: '详细日志已开启',
+              subtitle: '记录流程、耗时、状态码与错误堆栈；不记录 API Key、简历/JD 原文或生成正文。',
             ),
           ],
         ),

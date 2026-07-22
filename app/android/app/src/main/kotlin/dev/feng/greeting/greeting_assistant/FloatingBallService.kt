@@ -103,38 +103,66 @@ class FloatingBallService : Service() {
     private var finishLongRequested = false
     private val longCapturePaths = mutableListOf<String>()
     private var longCaptureTick: Runnable? = null
+    private var captureSequence = 0
 
     private val ballSizePx by lazy { dp(52) }
     private val normalBallColor = 0xE62E6FF2.toInt()
     private val finishBallColor = 0xE6FF3B30.toInt()
 
+    override fun onCreate() {
+        super.onCreate()
+        AppLog.installCrashHandler(this)
+        AppLog.info(this, "native.floating_service.create")
+    }
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        AppLog.info(
+            this,
+            "native.floating_service.start_command",
+            mapOf(
+                "action" to (intent?.action ?: "start"),
+                "start_id" to startId,
+                "already_running" to isRunning
+            )
+        )
         if (intent?.action == ACTION_STOP) {
             shutdown()
             return START_NOT_STICKY
         }
-        if (isRunning) return START_STICKY
+        if (isRunning) {
+            AppLog.info(this, "native.floating_service.start_ignored", mapOf("reason" to "already_running"))
+            return START_STICKY
+        }
 
         val resultCode = intent?.getIntExtra(EXTRA_RESULT_CODE, 0) ?: 0
         @Suppress("DEPRECATION")
         val resultData = intent?.getParcelableExtra<Intent>(EXTRA_RESULT_DATA)
         if (resultData == null) {
+            AppLog.error(this, "native.floating_service.missing_projection_data")
             shutdown()
             return START_NOT_STICKY
         }
 
         startForegroundWithNotification()
         val manager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-        val projection = manager.getMediaProjection(resultCode, resultData)
+        val projection = try {
+            manager.getMediaProjection(resultCode, resultData)
+        } catch (error: Exception) {
+            AppLog.error(this, "native.projection.create_failure", throwable = error)
+            shutdown()
+            return START_NOT_STICKY
+        }
         if (projection == null) {
+            AppLog.error(this, "native.projection.create_null")
             shutdown()
             return START_NOT_STICKY
         }
         mediaProjection = projection
         projection.registerCallback(object : MediaProjection.Callback() {
             override fun onStop() {
+                AppLog.warn(this@FloatingBallService, "native.projection.stopped_by_system")
                 mainHandler.post { shutdown() }
             }
         }, mainHandler)
@@ -149,7 +177,13 @@ class FloatingBallService : Service() {
             activeInstance = this
             if (MainActivity.isVisible) ballView?.visibility = View.GONE
             isRunning = true
-        } catch (_: Exception) {
+            AppLog.info(
+                this,
+                "native.floating_service.started",
+                mapOf("host_visible" to MainActivity.isVisible)
+            )
+        } catch (error: Exception) {
+            AppLog.error(this, "native.floating_service.initialization_failure", throwable = error)
             shutdown()
             return START_NOT_STICKY
         }
@@ -157,17 +191,28 @@ class FloatingBallService : Service() {
     }
 
     override fun onDestroy() {
+        AppLog.info(this, "native.floating_service.destroy")
         cleanup()
         super.onDestroy()
     }
 
     private fun shutdown() {
+        AppLog.info(this, "native.floating_service.shutdown")
         stopSelf()
         cleanup()
     }
 
     private fun cleanup() {
         if (!isRunning && mediaProjection == null) return
+        AppLog.info(
+            this,
+            "native.floating_service.cleanup",
+            mapOf(
+                "was_running" to isRunning,
+                "was_long_capturing" to isLongCapturing,
+                "captured_frame_count" to longCapturePaths.size
+            )
+        )
         isRunning = false
         if (activeInstance === this) activeInstance = null
         isLongCapturing = false
@@ -227,6 +272,11 @@ class FloatingBallService : Service() {
     private fun createCaptureSurface(projection: MediaProjection) {
         val width = screenWidth()
         val height = screenHeight()
+        AppLog.info(
+            this,
+            "native.capture_surface.create_start",
+            mapOf("width" to width, "height" to height, "density_dpi" to resources.displayMetrics.densityDpi)
+        )
         val reader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 3)
         imageReader = reader
         reader.setOnImageAvailableListener({ source ->
@@ -259,7 +309,8 @@ class FloatingBallService : Service() {
                 path = file.absolutePath
                 bitmap.recycle()
                 padded.recycle()
-            } catch (_: Exception) {
+            } catch (error: Exception) {
+                AppLog.error(this, "native.capture_frame.encode_failure", throwable = error)
                 path = null
             } finally {
                 image.close()
@@ -276,6 +327,11 @@ class FloatingBallService : Service() {
             reader.surface,
             null,
             captureHandler
+        )
+        AppLog.info(
+            this,
+            "native.capture_surface.create_success",
+            mapOf("virtual_display_created" to (virtualDisplay != null))
         )
     }
 
@@ -447,7 +503,22 @@ class FloatingBallService : Service() {
         hideOverlay: Boolean = true,
         callback: (String?) -> Unit
     ) {
-        if (pendingCapture != null) return
+        if (pendingCapture != null) {
+            AppLog.warn(this, "native.capture_frame.skipped", mapOf("reason" to "capture_pending"))
+            return
+        }
+        captureSequence += 1
+        val captureId = captureSequence
+        val requestedAt = System.currentTimeMillis()
+        AppLog.info(
+            this,
+            "native.capture_frame.requested",
+            mapOf(
+                "capture_id" to captureId,
+                "hide_overlay" to hideOverlay,
+                "long_capture" to isLongCapturing
+            )
+        )
         if (hideOverlay) {
             ballView?.visibility = View.GONE
             menuView?.visibility = View.GONE
@@ -455,11 +526,28 @@ class FloatingBallService : Service() {
 
         fun armCapture() {
             if (mediaProjection == null) {
+                AppLog.error(
+                    this,
+                    "native.capture_frame.rejected",
+                    mapOf("capture_id" to captureId, "reason" to "projection_unavailable")
+                )
                 ballView?.visibility = View.VISIBLE
                 callback(null)
                 return
             }
-            synchronized(this) { pendingCapture = callback }
+            val loggedCallback: (String?) -> Unit = { path ->
+                AppLog.info(
+                    this,
+                    "native.capture_frame.completed",
+                    mapOf(
+                        "capture_id" to captureId,
+                        "success" to (path != null),
+                        "elapsed_ms" to (System.currentTimeMillis() - requestedAt)
+                    )
+                )
+                callback(path)
+            }
+            synchronized(this) { pendingCapture = loggedCallback }
             // 长截屏时保持「完成」球可见，微调 alpha 触发一帧新的屏幕合成。
             if (!hideOverlay) {
                 ballView?.alpha = 0.99f
@@ -467,12 +555,20 @@ class FloatingBallService : Service() {
             }
             mainHandler.postDelayed({
                 val timedOut = synchronized(this) {
-                    if (pendingCapture === callback) {
+                    if (pendingCapture === loggedCallback) {
                         pendingCapture = null
                         true
                     } else false
                 }
                 if (timedOut) {
+                    AppLog.error(
+                        this,
+                        "native.capture_frame.timeout",
+                        mapOf(
+                            "capture_id" to captureId,
+                            "elapsed_ms" to (System.currentTimeMillis() - requestedAt)
+                        )
+                    )
                     ballView?.visibility = View.VISIBLE
                     callback(null)
                 }
@@ -483,13 +579,20 @@ class FloatingBallService : Service() {
     }
 
     private fun captureSingleScreen() {
+        AppLog.info(this, "native.single_capture.start")
         requestFrame { path ->
             ballView?.visibility = View.VISIBLE
-            if (path != null) deliverScreenshots(listOf(path))
+            if (path != null) {
+                AppLog.info(this, "native.single_capture.success")
+                deliverScreenshots(listOf(path))
+            } else {
+                AppLog.error(this, "native.single_capture.failure")
+            }
         }
     }
 
     private fun startLongCapture() {
+        AppLog.info(this, "native.long_capture.start")
         isLongCapturing = true
         finishLongRequested = false
         longCapturePaths.clear()
@@ -504,7 +607,14 @@ class FloatingBallService : Service() {
         val tick = Runnable {
             if (!isLongCapturing || pendingCapture != null) return@Runnable
             requestFrame(hideOverlay = false) { path ->
-                if (path != null) longCapturePaths.add(path)
+                if (path != null) {
+                    longCapturePaths.add(path)
+                    AppLog.info(
+                        this,
+                        "native.long_capture.frame_added",
+                        mapOf("frame_count" to longCapturePaths.size)
+                    )
+                }
                 ballView?.visibility = View.VISIBLE
                 if (finishLongRequested) {
                     completeLongCapture()
@@ -523,6 +633,11 @@ class FloatingBallService : Service() {
 
     private fun finishLongCapture() {
         if (!isLongCapturing) return
+        AppLog.info(
+            this,
+            "native.long_capture.finish_requested",
+            mapOf("frame_count" to longCapturePaths.size, "frame_pending" to (pendingCapture != null))
+        )
         isLongCapturing = false
         finishLongRequested = true
         longCaptureTick?.let { mainHandler.removeCallbacks(it) }
@@ -543,11 +658,20 @@ class FloatingBallService : Service() {
         ballView?.let { applyBallAppearance(it, normalBallColor) }
         ballView?.visibility = View.VISIBLE
         val paths = longCapturePaths.distinct().toList()
+        AppLog.info(
+            this,
+            "native.long_capture.completed",
+            mapOf(
+                "captured_frame_count" to longCapturePaths.size,
+                "distinct_frame_count" to paths.size
+            )
+        )
         longCapturePaths.clear()
         if (paths.isNotEmpty()) deliverScreenshots(paths)
     }
 
     private fun deliverScreenshots(paths: List<String>) {
+        AppLog.info(this, "native.screenshots.deliver", mapOf("frame_count" to paths.size))
         val intent = Intent(this, MainActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             putStringArrayListExtra(EXTRA_SCREENSHOT_PATHS, ArrayList(paths))

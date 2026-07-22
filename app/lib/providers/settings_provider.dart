@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 import '../constants.dart';
+import '../services/diagnostic_logger.dart';
 import '../services/llm_service.dart';
 import '../services/settings_service.dart';
 
@@ -20,6 +21,11 @@ class SettingsProvider extends ChangeNotifier {
     model = await svc.getModel();
     hasApiKey = (await svc.getApiKey())?.isNotEmpty ?? false;
     loaded = true;
+    DiagnosticLogger.instance.info('settings.loaded', {
+      'endpoint': _safeEndpoint(baseUrl),
+      'model': model,
+      'has_api_key': hasApiKey,
+    });
     notifyListeners();
   }
 
@@ -37,11 +43,22 @@ class SettingsProvider extends ChangeNotifier {
       await svc.setApiKey(apiKey.trim());
     }
     hasApiKey = (await svc.getApiKey())?.isNotEmpty ?? false;
+    DiagnosticLogger.instance.info('settings.saved', {
+      'endpoint': _safeEndpoint(this.baseUrl),
+      'model': this.model,
+      'has_api_key': hasApiKey,
+      'user_key_supplied': apiKey.isNotEmpty,
+    });
     notifyListeners();
   }
 
   /// 测试连接。[apiKeyOverride] 为输入框中尚未保存的 Key。
   Future<void> testConnection({String? apiKeyOverride}) async {
+    final stopwatch = Stopwatch()..start();
+    DiagnosticLogger.instance.info('settings.connection_test.start', {
+      'endpoint': _safeEndpoint(baseUrl),
+      'model': model,
+    });
     testStatus = '';
     notifyListeners();
     final key = apiKeyOverride?.isNotEmpty == true
@@ -49,6 +66,9 @@ class SettingsProvider extends ChangeNotifier {
         : await SettingsService.instance.getApiKey() ?? '';
     if (key.isEmpty) {
       testStatus = '请先填写 API Key';
+      DiagnosticLogger.instance.warning('settings.connection_test.rejected', {
+        'reason': 'missing_api_key',
+      });
       notifyListeners();
       return;
     }
@@ -58,6 +78,16 @@ class SettingsProvider extends ChangeNotifier {
       model: model,
     );
     testStatus = error ?? 'ok';
+    DiagnosticLogger.instance.info('settings.connection_test.completed', {
+      'success': error == null,
+      'elapsed_ms': stopwatch.elapsedMilliseconds,
+    });
     notifyListeners();
+  }
+
+  String _safeEndpoint(String value) {
+    final uri = Uri.tryParse(value);
+    if (uri == null || uri.host.isEmpty) return '<invalid-url>';
+    return '${uri.scheme}://${uri.host}${uri.path}';
   }
 }

@@ -2,6 +2,7 @@ import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
 import '../models/models.dart';
+import 'diagnostic_logger.dart';
 
 /// sqflite 本地数据库：简历、系统提示词、历史记录。
 class DbHelper {
@@ -17,10 +18,17 @@ class DbHelper {
 
   Future<Database> _open() async {
     final dir = await getDatabasesPath();
+    final stopwatch = Stopwatch()..start();
+    DiagnosticLogger.instance.info('database.open.start', {
+      'schema_version': _dbVersion,
+    });
     return openDatabase(
       p.join(dir, _dbName),
       version: _dbVersion,
       onCreate: (database, version) async {
+        DiagnosticLogger.instance.info('database.create.start', {
+          'schema_version': version,
+        });
         await database.execute('''
           CREATE TABLE resumes(
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -53,8 +61,15 @@ class DbHelper {
           )
         ''');
         await _createSystemPromptsTable(database);
+        DiagnosticLogger.instance.info('database.create.completed', {
+          'schema_version': version,
+        });
       },
       onUpgrade: (database, oldVersion, newVersion) async {
+        DiagnosticLogger.instance.info('database.upgrade.start', {
+          'old_version': oldVersion,
+          'new_version': newVersion,
+        });
         if (oldVersion < 2) await _createSystemPromptsTable(database);
         if (oldVersion < 3) {
           await database.execute(
@@ -73,8 +88,29 @@ class DbHelper {
             "ALTER TABLE history ADD COLUMN summary_status TEXT NOT NULL DEFAULT 'legacy'",
           );
         }
+        DiagnosticLogger.instance.info('database.upgrade.completed', {
+          'old_version': oldVersion,
+          'new_version': newVersion,
+        });
       },
-    );
+      onOpen: (_) {
+        DiagnosticLogger.instance.info('database.open.completed', {
+          'schema_version': _dbVersion,
+          'elapsed_ms': stopwatch.elapsedMilliseconds,
+        });
+      },
+    ).catchError((Object error, StackTrace stack) {
+      DiagnosticLogger.instance.error(
+        'database.open.failure',
+        fields: {
+          'schema_version': _dbVersion,
+          'elapsed_ms': stopwatch.elapsedMilliseconds,
+        },
+        error: error,
+        stackTrace: stack,
+      );
+      throw error;
+    });
   }
 
   static Future<void> _createSystemPromptsTable(Database database) =>

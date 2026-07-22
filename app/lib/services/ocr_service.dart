@@ -1,5 +1,7 @@
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
 
+import 'diagnostic_logger.dart';
+
 String _normalizedOcrLine(String line) =>
     line.replaceAll(RegExp(r'\s+'), '').trim();
 
@@ -51,18 +53,67 @@ class OcrService {
   final _recognizer = TextRecognizer(script: TextRecognitionScript.chinese);
 
   /// 识别图片全文文字。失败时抛出异常。
-  Future<String> recognize(String imagePath) async {
-    final input = InputImage.fromFilePath(imagePath);
-    final result = await _recognizer.processImage(input);
-    return result.text.trim();
+  Future<String> recognize(
+    String imagePath, {
+    String? traceId,
+    int? index,
+  }) async {
+    final stopwatch = Stopwatch()..start();
+    try {
+      final input = InputImage.fromFilePath(imagePath);
+      final result = await _recognizer.processImage(input);
+      final text = result.text.trim();
+      DiagnosticLogger.instance.info('ocr.frame.success', {
+        'trace_id': traceId,
+        'frame_index': index,
+        'elapsed_ms': stopwatch.elapsedMilliseconds,
+        'recognized_chars': text.length,
+        'recognized_lines': text.isEmpty
+            ? 0
+            : text.split(RegExp(r'\r?\n')).length,
+      });
+      return text;
+    } catch (error, stack) {
+      DiagnosticLogger.instance.error(
+        'ocr.frame.failure',
+        fields: {
+          'trace_id': traceId,
+          'frame_index': index,
+          'elapsed_ms': stopwatch.elapsedMilliseconds,
+        },
+        error: error,
+        stackTrace: stack,
+      );
+      rethrow;
+    }
   }
 
-  Future<String> recognizeMany(List<String> imagePaths) async {
+  Future<String> recognizeMany(
+    List<String> imagePaths, {
+    String? traceId,
+  }) async {
+    final stopwatch = Stopwatch()..start();
+    DiagnosticLogger.instance.info('ocr.batch.start', {
+      'trace_id': traceId,
+      'frame_count': imagePaths.length,
+    });
     final texts = <String>[];
-    for (final path in imagePaths) {
-      texts.add(await recognize(path));
+    for (var index = 0; index < imagePaths.length; index++) {
+      texts.add(
+        await recognize(imagePaths[index], traceId: traceId, index: index),
+      );
     }
-    return mergeOcrTexts(texts);
+    final merged = mergeOcrTexts(texts);
+    DiagnosticLogger.instance.info('ocr.batch.success', {
+      'trace_id': traceId,
+      'frame_count': imagePaths.length,
+      'elapsed_ms': stopwatch.elapsedMilliseconds,
+      'frame_char_counts': texts.map((text) => text.length).toList(),
+      'merged_chars': merged.length,
+      'deduplicated_chars':
+          texts.fold<int>(0, (sum, text) => sum + text.length) - merged.length,
+    });
+    return merged;
   }
 
   void dispose() => _recognizer.close();

@@ -11,6 +11,7 @@ import '../providers/history_provider.dart';
 import '../providers/resume_provider.dart';
 import '../providers/settings_provider.dart';
 import '../providers/system_prompt_provider.dart';
+import '../services/diagnostic_logger.dart';
 import '../services/llm_service.dart';
 import '../services/ocr_service.dart';
 import '../services/settings_service.dart';
@@ -67,6 +68,10 @@ class GeneratePageState extends State<GeneratePage> {
   /// 供主框架调用：处理系统分享或悬浮球传来的一张/多张截图。
   void handleSharedImages(List<String> paths) {
     if (paths.isEmpty) return;
+    DiagnosticLogger.instance.info('capture.images.received', {
+      'source': 'share_or_floating_ball',
+      'frame_count': paths.length,
+    });
     setState(() {
       _imagePaths = paths;
       _captureFrameCount = paths.length;
@@ -75,31 +80,58 @@ class GeneratePageState extends State<GeneratePage> {
   }
 
   Future<void> _pickImage() async {
+    final traceId = DiagnosticLogger.instance.nextId('image-pick');
+    DiagnosticLogger.instance.info('image_picker.open', {'trace_id': traceId});
     try {
       final picked = await _picker.pickImage(source: ImageSource.gallery);
-      if (picked == null) return;
+      if (picked == null) {
+        DiagnosticLogger.instance.info('image_picker.cancel', {
+          'trace_id': traceId,
+        });
+        return;
+      }
+      DiagnosticLogger.instance.info('image_picker.success', {
+        'trace_id': traceId,
+        'frame_count': 1,
+      });
       setState(() {
         _imagePaths = [picked.path];
         _captureFrameCount = 1;
       });
       await _runOcr([picked.path]);
-    } catch (e) {
+    } catch (e, stack) {
+      DiagnosticLogger.instance.error(
+        'image_picker.failure',
+        fields: {'trace_id': traceId},
+        error: e,
+        stackTrace: stack,
+      );
       _toast('选择图片失败：$e');
     }
   }
 
   Future<void> _runOcr(List<String> paths) async {
+    final traceId = DiagnosticLogger.instance.nextId('ocr');
+    final stopwatch = Stopwatch()..start();
     setState(() {
       _ocrRunning = true;
       _ocrHint = null;
       _ocrHintIsSuccess = false;
     });
     try {
-      final text = await OcrService.instance.recognizeMany(paths);
+      final text = await OcrService.instance.recognizeMany(
+        paths,
+        traceId: traceId,
+      );
       if (!mounted) return;
       setState(() {
         _ocrRunning = false;
         if (text.replaceAll(RegExp(r'\s+'), '').length < 10) {
+          DiagnosticLogger.instance.warning('ocr.result.too_short', {
+            'trace_id': traceId,
+            'elapsed_ms': stopwatch.elapsedMilliseconds,
+            'recognized_chars': text.length,
+          });
           _ocrHint = '未识别到有效文字，请重新截图或手动粘贴 JD';
         } else {
           _jdController.text = text;
@@ -107,9 +139,25 @@ class GeneratePageState extends State<GeneratePage> {
               ? '长截图识别完成，已合并 ${paths.length} 屏内容'
               : null;
           _ocrHintIsSuccess = paths.length > 1;
+          DiagnosticLogger.instance.info('ocr.workflow.completed', {
+            'trace_id': traceId,
+            'elapsed_ms': stopwatch.elapsedMilliseconds,
+            'frame_count': paths.length,
+            'recognized_chars': text.length,
+          });
         }
       });
-    } catch (e) {
+    } catch (e, stack) {
+      DiagnosticLogger.instance.error(
+        'ocr.workflow.failure',
+        fields: {
+          'trace_id': traceId,
+          'elapsed_ms': stopwatch.elapsedMilliseconds,
+          'frame_count': paths.length,
+        },
+        error: e,
+        stackTrace: stack,
+      );
       if (!mounted) return;
       setState(() {
         _ocrRunning = false;
@@ -122,13 +170,30 @@ class GeneratePageState extends State<GeneratePage> {
   Future<void> _generate({String? tweakInstruction}) async {
     if (_generating) return;
 
+    final logger = DiagnosticLogger.instance;
+    final traceId = logger.nextId('generation');
+    final stopwatch = Stopwatch()..start();
+    logger.info('generation.requested', {
+      'trace_id': traceId,
+      'is_tweak': tweakInstruction != null,
+      'has_existing_messages': _messages.isNotEmpty,
+    });
+
     final settings = context.read<SettingsProvider>();
     if (!settings.hasApiKey) {
+      logger.warning('generation.rejected', {
+        'trace_id': traceId,
+        'reason': 'missing_api_key',
+      });
       _toast('请先到「设置」页配置 API Key');
       return;
     }
     final jd = _jdController.text.trim();
     if (jd.isEmpty) {
+      logger.warning('generation.rejected', {
+        'trace_id': traceId,
+        'reason': 'empty_jd',
+      });
       _toast('请先识别或粘贴岗位 JD');
       return;
     }
@@ -136,6 +201,10 @@ class GeneratePageState extends State<GeneratePage> {
     final resumes = context.read<ResumeProvider>();
     final resume = resumes.byId(_selectedResumeId) ?? resumes.defaultResume;
     if (resume == null) {
+      logger.warning('generation.rejected', {
+        'trace_id': traceId,
+        'reason': 'missing_resume',
+      });
       _toast('请先到「简历」页添加一份简历');
       return;
     }
@@ -143,6 +212,16 @@ class GeneratePageState extends State<GeneratePage> {
     final systemPrompt = context.read<SystemPromptProvider>().resolve(
       _systemPromptKey,
     );
+    logger.info('generation.start', {
+      'trace_id': traceId,
+      'jd_chars': jd.length,
+      'resume_id': resume.id,
+      'resume_chars': resume.content.length,
+      'prompt_key': systemPrompt.key,
+      'prompt_chars': systemPrompt.content.length,
+      'extra_chars': _extraController.text.trim().length,
+      'model': settings.model,
+    });
 
     setState(() {
       _generating = true;
@@ -163,7 +242,7 @@ class GeneratePageState extends State<GeneratePage> {
           systemPrompt: systemPrompt.content,
           userPrompt: prompt,
         );
-        variants = await _requestVariants(settings, apiKey);
+        variants = await _requestVariants(settings, apiKey, traceId);
       } else {
         if (_messages.isEmpty) {
           setState(() => _generating = false);
@@ -174,7 +253,7 @@ class GeneratePageState extends State<GeneratePage> {
           'content':
               '$tweakInstruction。请仍然输出两个明显不同的版本，严格使用两个 <variant>...</variant>，不要解释。',
         });
-        variants = await _requestVariants(settings, apiKey);
+        variants = await _requestVariants(settings, apiKey, traceId);
       }
 
       if (!mounted) return;
@@ -183,6 +262,12 @@ class GeneratePageState extends State<GeneratePage> {
         _generating = false;
         _usedResumeName = resume.name;
         _usedSystemPromptName = systemPrompt.name;
+      });
+      logger.info('generation.success', {
+        'trace_id': traceId,
+        'elapsed_ms': stopwatch.elapsedMilliseconds,
+        'variant_count': variants.length,
+        'variant_char_counts': variants.map((item) => item.length).toList(),
       });
       // 记录最近使用的简历
       if (resume.id != null) resumes.markUsed(resume.id!);
@@ -196,14 +281,33 @@ class GeneratePageState extends State<GeneratePage> {
             ? systemPrompt.name
             : '${systemPrompt.name}（$tweakInstruction）',
         variants: variants,
+        traceId: traceId,
       );
     } on LlmException catch (e) {
+      logger.error(
+        'generation.llm_failure',
+        fields: {
+          'trace_id': traceId,
+          'request_id': e.requestId,
+          'elapsed_ms': stopwatch.elapsedMilliseconds,
+        },
+        error: 'llm_exception',
+      );
       if (!mounted) return;
       setState(() {
         _generating = false;
-        _genError = e.message;
+        _genError = e.diagnosticMessage;
       });
-    } catch (e) {
+    } catch (e, stack) {
+      logger.error(
+        'generation.unexpected_failure',
+        fields: {
+          'trace_id': traceId,
+          'elapsed_ms': stopwatch.elapsedMilliseconds,
+        },
+        error: e,
+        stackTrace: stack,
+      );
       if (!mounted) return;
       setState(() {
         _generating = false;
@@ -216,12 +320,15 @@ class GeneratePageState extends State<GeneratePage> {
     SettingsProvider settings,
     String apiKey,
     List<Map<String, String>> messages,
+    String traceId,
   ) {
     return LlmService.instance.chat(
       baseUrl: settings.baseUrl,
       apiKey: apiKey,
       model: settings.model,
       messages: messages,
+      purpose: 'greeting_generation',
+      traceId: traceId,
     );
   }
 
@@ -229,17 +336,28 @@ class GeneratePageState extends State<GeneratePage> {
   Future<List<String>> _requestVariants(
     SettingsProvider settings,
     String apiKey,
+    String traceId,
   ) async {
-    final raw = await _chat(settings, apiKey, _messages);
+    final raw = await _chat(settings, apiKey, _messages, traceId);
     _messages.add({'role': 'assistant', 'content': raw});
     final firstPass = parseGreetingVariants(raw);
+    DiagnosticLogger.instance.info('generation.variants.parsed', {
+      'trace_id': traceId,
+      'pass': 1,
+      'parsed_count': firstPass.length,
+      'raw_chars': raw.length,
+    });
     if (firstPass.length >= 2) return firstPass.take(2).toList();
 
     _messages.add({
       'role': 'user',
       'content': '请再补充一个与上一版角度明显不同的打招呼语，只输出 <variant>正文</variant>。',
     });
-    final fallbackRaw = await _chat(settings, apiKey, _messages);
+    DiagnosticLogger.instance.warning('generation.variant_fallback.requested', {
+      'trace_id': traceId,
+      'first_pass_count': firstPass.length,
+    });
+    final fallbackRaw = await _chat(settings, apiKey, _messages, traceId);
     _messages.add({'role': 'assistant', 'content': fallbackRaw});
     final fallback = parseGreetingVariants(fallbackRaw);
     return [
@@ -252,13 +370,19 @@ class GeneratePageState extends State<GeneratePage> {
   Future<void> _retryLast() async {
     if (_generating || _messages.isEmpty) return;
     final settings = context.read<SettingsProvider>();
+    final traceId = DiagnosticLogger.instance.nextId('retry');
+    final stopwatch = Stopwatch()..start();
+    DiagnosticLogger.instance.info('generation.retry.start', {
+      'trace_id': traceId,
+      'message_count': _messages.length,
+    });
     setState(() {
       _generating = true;
       _genError = null;
     });
     try {
       final apiKey = await SettingsService.instance.getApiKey() ?? '';
-      final variants = await _requestVariants(settings, apiKey);
+      final variants = await _requestVariants(settings, apiKey, traceId);
       if (!mounted) return;
       setState(() {
         _results = variants;
@@ -276,14 +400,38 @@ class GeneratePageState extends State<GeneratePage> {
         resumeName: resume?.name ?? '未知简历',
         promptName: prompt.name,
         variants: variants,
+        traceId: traceId,
       );
+      DiagnosticLogger.instance.info('generation.retry.success', {
+        'trace_id': traceId,
+        'elapsed_ms': stopwatch.elapsedMilliseconds,
+        'variant_count': variants.length,
+      });
     } on LlmException catch (e) {
+      DiagnosticLogger.instance.error(
+        'generation.retry.llm_failure',
+        fields: {
+          'trace_id': traceId,
+          'request_id': e.requestId,
+          'elapsed_ms': stopwatch.elapsedMilliseconds,
+        },
+        error: 'llm_exception',
+      );
       if (!mounted) return;
       setState(() {
         _generating = false;
-        _genError = e.message;
+        _genError = e.diagnosticMessage;
       });
-    } catch (e) {
+    } catch (e, stack) {
+      DiagnosticLogger.instance.error(
+        'generation.retry.unexpected_failure',
+        fields: {
+          'trace_id': traceId,
+          'elapsed_ms': stopwatch.elapsedMilliseconds,
+        },
+        error: e,
+        stackTrace: stack,
+      );
       if (!mounted) return;
       setState(() {
         _generating = false;
@@ -299,6 +447,7 @@ class GeneratePageState extends State<GeneratePage> {
     required String resumeName,
     required String promptName,
     required List<String> variants,
+    required String traceId,
   }) async {
     final history = context.read<HistoryProvider>();
     final id = await history.add(
@@ -307,6 +456,12 @@ class GeneratePageState extends State<GeneratePage> {
       promptName: promptName,
       result: formatGreetingVariants(variants),
     );
+    DiagnosticLogger.instance.info('history.record.created', {
+      'trace_id': traceId,
+      'history_id': id,
+      'variant_count': variants.length,
+      'result_chars': formatGreetingVariants(variants).length,
+    });
     unawaited(
       _summarizeHistory(
         history: history,
@@ -315,6 +470,7 @@ class GeneratePageState extends State<GeneratePage> {
         baseUrl: settings.baseUrl,
         apiKey: apiKey,
         model: settings.model,
+        traceId: traceId,
       ),
     );
   }
@@ -326,7 +482,14 @@ class GeneratePageState extends State<GeneratePage> {
     required String baseUrl,
     required String apiKey,
     required String model,
+    required String traceId,
   }) async {
+    final stopwatch = Stopwatch()..start();
+    DiagnosticLogger.instance.info('history.summary.start', {
+      'trace_id': traceId,
+      'history_id': id,
+      'jd_chars': jd.length,
+    });
     try {
       final raw = await LlmService.instance.chat(
         baseUrl: baseUrl,
@@ -334,9 +497,17 @@ class GeneratePageState extends State<GeneratePage> {
         model: model,
         messages: buildHistorySummaryMessages(jd),
         temperature: 0.1,
+        purpose: 'history_metadata_extraction',
+        traceId: traceId,
       );
       final metadata = parseJobMetadata(raw);
       if (metadata == null) {
+        DiagnosticLogger.instance.warning('history.summary.parse_failure', {
+          'trace_id': traceId,
+          'history_id': id,
+          'elapsed_ms': stopwatch.elapsedMilliseconds,
+          'response_chars': raw.length,
+        });
         await history.markSummaryFailed(id);
         return;
       }
@@ -347,8 +518,26 @@ class GeneratePageState extends State<GeneratePage> {
         companyName: metadata.companyName,
         recruiterName: metadata.recruiterName,
       );
-    } catch (e) {
-      debugPrint('历史岗位信息整理失败：$e');
+      DiagnosticLogger.instance.info('history.summary.success', {
+        'trace_id': traceId,
+        'history_id': id,
+        'elapsed_ms': stopwatch.elapsedMilliseconds,
+        'has_job_title': metadata.jobTitle != null,
+        'has_job_summary': metadata.jobSummary != null,
+        'has_company': metadata.companyName != null,
+        'has_recruiter': metadata.recruiterName != null,
+      });
+    } catch (e, stack) {
+      DiagnosticLogger.instance.error(
+        'history.summary.failure',
+        fields: {
+          'trace_id': traceId,
+          'history_id': id,
+          'elapsed_ms': stopwatch.elapsedMilliseconds,
+        },
+        error: e,
+        stackTrace: stack,
+      );
       await history.markSummaryFailed(id);
     }
   }
