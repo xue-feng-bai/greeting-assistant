@@ -470,9 +470,9 @@ async function requestApiHostPermission(baseUrl) {
   if (knownApiHost(baseUrl)) return true;
   try {
     const origin = `${new URL(baseUrl).origin}/*`;
-    const alreadyGranted = await chrome.permissions.contains({ origins: [origin] });
-    if (alreadyGranted) return true;
-    return chrome.permissions.request({ origins: [origin] });
+    // 直接请求，保持在保存/测试按钮触发的用户手势链路内。
+    // Chrome 对 optional_host_permissions 的 request 可能拒绝脱离用户手势的调用。
+    return await chrome.permissions.request({ origins: [origin] });
   } catch (_) {
     return false;
   }
