@@ -1,2 +1,46 @@
 .DS_Store
+
+# Local secrets — never commit real credentials.
 .env
+.env.*
+!.env.example
+
+# Signing material and certificates.
+*.pem
+*.key
+*.p12
+*.pfx
+*.mobileprovision
+
+# Flutter / Dart generated output.
+**/.dart_tool/
+**/build/
+**/.flutter-plugins
+**/.flutter-plugins-dependencies
+**/.packages
+**/coverage/
+
+# Android / Gradle local state.
+**/.gradle/
+**/local.properties
+**/*.iml
+
+# iOS / Xcode local state.
+**/Pods/
+**/DerivedData/
+**/xcuserdata/
+**/Flutter/ephemeral/
+**/Generated.xcconfig
+**/flutter_export_environment.sh
+
+# IDE state.
+.idea/
+.vscode/
+
+# Reproducible release artifacts belong in GitHub Releases, not Git history.
+release-assets/
+*.apk
+*.aab
+*.ipa
+*.app.zip
+*.source.zip
