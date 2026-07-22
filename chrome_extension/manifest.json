@@ -1,0 +1,35 @@
+{
+  "manifest_version": 3,
+  "name": "打招呼助手",
+  "version": "0.1.0",
+  "description": "结合当前招聘页面、简历和提示词，生成个性化打招呼语。",
+  "permissions": [
+    "storage",
+    "activeTab",
+    "scripting",
+    "sidePanel"
+  ],
+  "host_permissions": [
+    "https://api.deepseek.com/*",
+    "https://api.openai.com/*",
+    "https://api.minimax.chat/*",
+    "https://api.moonshot.cn/*",
+    "https://dashscope.aliyuncs.com/*",
+    "https://openrouter.ai/*",
+    "https://api.groq.com/*",
+    "http://localhost/*",
+    "http://127.0.0.1/*"
+  ],
+  "optional_host_permissions": [
+    "https://*/*"
+  ],
+  "background": {
+    "service_worker": "service_worker.js"
+  },
+  "action": {
+    "default_title": "打开打招呼助手"
+  },
+  "side_panel": {
+    "default_path": "sidepanel.html"
+  }
+}

@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>打招呼助手</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="app-header">
+    <div>
+      <div class="eyebrow">招聘沟通工作台</div>
+      <h1>打招呼助手</h1>
+    </div>
+    <span id="header-status" class="status-pill">本地模式</span>
+  </header>
+
+  <nav class="tabs" aria-label="功能导航">
+    <button class="tab is-active" data-view="generate">生成</button>
+    <button class="tab" data-view="resumes">简历</button>
+    <button class="tab" data-view="prompts">提示词</button>
+    <button class="tab" data-view="settings">设置</button>
+    <button class="tab" data-view="history">历史</button>
+  </nav>
+
+  <main>
+    <section id="view-generate" class="view is-active">
+      <div class="section-heading">
+        <div>
+          <div class="eyebrow">CURRENT PAGE</div>
+          <h2>从当前岗位开始</h2>
+        </div>
+        <button id="read-page" class="button button-secondary">读取当前页面</button>
+      </div>
+
+      <article class="page-card">
+        <div class="page-card-top">
+          <span class="icon-badge">⌁</span>
+          <div class="page-meta">
+            <strong id="page-title">还没有读取页面</strong>
+            <span id="page-url">打开招聘网页后点击“读取当前页面”</span>
+          </div>
+        </div>
+        <textarea id="page-text" class="page-text" rows="7" placeholder="页面正文会显示在这里，你也可以手动修正或直接粘贴岗位 JD。" spellcheck="false"></textarea>
+      </article>
+
+      <div class="form-grid two-col">
+        <label class="field">
+          <span>使用简历</span>
+          <select id="generate-resume"></select>
+        </label>
+        <label class="field">
+          <span>使用提示词</span>
+          <select id="generate-prompt"></select>
+        </label>
+      </div>
+      <label class="field">
+        <span>本次补充要求 <em>可选</em></span>
+        <textarea id="extra-requirement" rows="3" placeholder="例如：更突出我在 ToB 项目中的经验，语气自然一点。"></textarea>
+      </label>
+      <button id="generate" class="button button-primary button-wide">生成两版打招呼语 <span>↗</span></button>
+      <p id="generate-status" class="helper-text" role="status"></p>
+      <div id="results" class="results"></div>
+    </section>
+
+    <section id="view-resumes" class="view">
+      <div class="section-heading">
+        <div>
+          <div class="eyebrow">PROFILE</div>
+          <h2>我的简历</h2>
+        </div>
+        <button id="import-resume" class="button button-secondary">上传简历</button>
+        <input id="resume-file" type="file" hidden accept=".txt,.md,.markdown,.pdf,.docx">
+      </div>
+      <p class="helper-text">支持 TXT、Markdown、DOCX 和文本型 PDF。简历只保存在本地，可在下方编辑解析结果。</p>
+      <div id="resume-list" class="item-list"></div>
+      <div class="editor-card">
+        <div class="editor-card-header">
+          <h3 id="resume-editor-title">新建简历</h3>
+          <button id="new-resume" class="text-button">新建</button>
+        </div>
+        <label class="field">
+          <span>简历名称</span>
+          <input id="resume-name" type="text" placeholder="例如：后端工程师简历">
+        </label>
+        <label class="field">
+          <span>简历内容</span>
+          <textarea id="resume-content" rows="15" placeholder="可以直接粘贴完整简历文本。"></textarea>
+        </label>
+        <div class="editor-actions">
+          <button id="delete-resume" class="button button-danger">删除</button>
+          <button id="save-resume" class="button button-primary">保存简历</button>
+        </div>
+      </div>
+      <p id="resume-status" class="helper-text" role="status"></p>
+    </section>
+
+    <section id="view-prompts" class="view">
+      <div class="section-heading">
+        <div>
+          <div class="eyebrow">SYSTEM PROMPT</div>
+          <h2>提示词库</h2>
+        </div>
+        <button id="new-prompt" class="button button-secondary">新建提示词</button>
+      </div>
+      <p class="helper-text">提示词决定文案的角色、判断原则和输出风格；岗位内容、简历和补充要求会作为本次任务数据传入。</p>
+      <div id="prompt-list" class="item-list"></div>
+      <div class="editor-card">
+        <div class="editor-card-header">
+          <h3 id="prompt-editor-title">编辑提示词</h3>
+        </div>
+        <label class="field">
+          <span>提示词名称</span>
+          <input id="prompt-name" type="text" placeholder="例如：技术岗位简洁版">
+        </label>
+        <label class="field">
+          <span>系统提示词</span>
+          <textarea id="prompt-content" rows="18" placeholder="描述模型的角色、判断原则和输出要求。"></textarea>
+        </label>
+        <div class="editor-actions">
+          <button id="delete-prompt" class="button button-danger">删除</button>
+          <button id="save-prompt" class="button button-primary">保存提示词</button>
+        </div>
+      </div>
+      <p id="prompt-status" class="helper-text" role="status"></p>
+    </section>
+
+    <section id="view-settings" class="view">
+      <div class="section-heading">
+        <div>
+          <div class="eyebrow">MODEL CONNECTION</div>
+          <h2>模型设置</h2>
+        </div>
+        <span class="status-pill status-private">私密存储</span>
+      </div>
+      <div class="notice-card">
+        <strong>你的 Key，只去你选的服务商</strong>
+        <p>扩展没有自建后端。简历、提示词和 API Key 保存在本地，生成请求从浏览器直接发送到下面的 Base URL。</p>
+      </div>
+      <label class="field">
+        <span>OpenAI 兼容 Base URL</span>
+        <input id="base-url" type="url" placeholder="https://api.deepseek.com/v1" autocomplete="url">
+      </label>
+      <label class="field">
+        <span>API Key</span>
+        <input id="api-key" type="password" placeholder="sk-..." autocomplete="off">
+      </label>
+      <label class="field">
+        <span>模型名称</span>
+        <input id="model" type="text" placeholder="deepseek-chat" autocomplete="off">
+      </label>
+      <div class="editor-actions settings-actions">
+        <button id="test-connection" class="button button-secondary">测试连接</button>
+        <button id="save-settings" class="button button-primary">保存设置</button>
+      </div>
+      <p id="settings-status" class="helper-text" role="status"></p>
+    </section>
+
+    <section id="view-history" class="view">
+      <div class="section-heading">
+        <div>
+          <div class="eyebrow">LOCAL HISTORY</div>
+          <h2>生成历史</h2>
+        </div>
+        <span class="status-pill">最近 30 条</span>
+      </div>
+      <div id="history-list" class="history-list"></div>
+    </section>
+  </main>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <script src="sidepanel.js"></script>
+</body>
+</html>
