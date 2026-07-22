@@ -26,20 +26,30 @@ class LlmException implements Exception {
   String toString() => message;
 }
 
+/// 用户主动取消 LLM 请求，不作为接口故障展示。
+class LlmCancelledException implements Exception {
+  final String? requestId;
+  const LlmCancelledException({this.requestId});
+}
+
 /// OpenAI 兼容接口（POST /chat/completions）直连服务。
 /// 兼容 DeepSeek / Kimi / 通义 / OpenAI 等服务商。
 class LlmService {
   LlmService._();
   static final LlmService instance = LlmService._();
 
+  static const int connectTimeoutSeconds = 30;
+  static const int sendTimeoutSeconds = 30;
+  static const int receiveTimeoutSeconds = 120;
+
   Dio _buildDio(String baseUrl) => Dio(
     BaseOptions(
       baseUrl: baseUrl.endsWith('/')
           ? baseUrl.substring(0, baseUrl.length - 1)
           : baseUrl,
-      connectTimeout: const Duration(seconds: 30),
-      receiveTimeout: const Duration(seconds: 30),
-      sendTimeout: const Duration(seconds: 30),
+      connectTimeout: const Duration(seconds: connectTimeoutSeconds),
+      receiveTimeout: const Duration(seconds: receiveTimeoutSeconds),
+      sendTimeout: const Duration(seconds: sendTimeoutSeconds),
     ),
   );
 
@@ -54,6 +64,7 @@ class LlmService {
     double temperature = 0.7,
     String purpose = 'general',
     String? traceId,
+    CancelToken? cancelToken,
   }) async {
     final logger = DiagnosticLogger.instance;
     final requestId = logger.nextId('llm');
@@ -73,7 +84,9 @@ class LlmService {
       'message_char_counts': messages
           .map((item) => item['content']?.length ?? 0)
           .toList(),
-      'timeout_seconds': 30,
+      'connect_timeout_seconds': connectTimeoutSeconds,
+      'send_timeout_seconds': sendTimeoutSeconds,
+      'receive_timeout_seconds': receiveTimeoutSeconds,
       'api_key_present': apiKey.isNotEmpty,
     });
     try {
@@ -85,6 +98,7 @@ class LlmService {
           'temperature': temperature,
         },
         options: Options(headers: {'Authorization': 'Bearer $apiKey'}),
+        cancelToken: cancelToken,
       );
       final data = response.data;
       final rawContent = data?['choices']?[0]?['message']?['content']
@@ -118,6 +132,17 @@ class LlmService {
       });
       return content;
     } on DioException catch (e) {
+      if (e.type == DioExceptionType.cancel) {
+        logger.info('llm.request.cancelled', {
+          'request_id': requestId,
+          'trace_id': traceId,
+          'purpose': purpose,
+          'endpoint': endpoint,
+          'model': model,
+          'elapsed_ms': stopwatch.elapsedMilliseconds,
+        });
+        throw LlmCancelledException(requestId: requestId);
+      }
       final readable = _readableError(e);
       logger.error(
         'llm.request.failure',
@@ -203,8 +228,9 @@ class LlmService {
     switch (e.type) {
       case DioExceptionType.connectionTimeout:
       case DioExceptionType.sendTimeout:
+        return '连接超时（30 秒），请检查网络或 Base URL 是否正确';
       case DioExceptionType.receiveTimeout:
-        return '请求超时（30 秒），请检查网络或 Base URL 是否正确';
+        return '模型响应超时（120 秒），请稍后重试或切换网络';
       case DioExceptionType.connectionError:
         return '网络连接失败，请检查网络或 Base URL 是否正确';
       default:

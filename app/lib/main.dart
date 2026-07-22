@@ -18,7 +18,7 @@ void main() {
     () async {
       WidgetsFlutterBinding.ensureInitialized();
       final logger = DiagnosticLogger.instance;
-      await logger.initialize(appVersion: '2.0.1+3');
+      await logger.initialize(appVersion: '2.0.2+4');
       FlutterError.onError = (details) {
         logger.error(
           'flutter.framework.error',

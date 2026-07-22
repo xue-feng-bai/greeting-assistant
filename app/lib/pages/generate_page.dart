@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:dio/dio.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -42,6 +43,11 @@ class GeneratePageState extends State<GeneratePage> {
   int? _selectedResumeId; // null 表示跟随「最近使用」
 
   bool _generating = false;
+  bool _cancelRequested = false;
+  int _generationElapsedSeconds = 0;
+  Timer? _generationTimer;
+  CancelToken? _generationCancelToken;
+  String? _activeGenerationTraceId;
   List<String> _results = [];
   String? _genError;
   String? _usedResumeName;
@@ -60,9 +66,51 @@ class GeneratePageState extends State<GeneratePage> {
 
   @override
   void dispose() {
+    _generationTimer?.cancel();
+    _generationCancelToken?.cancel('page_disposed');
     _jdController.dispose();
     _extraController.dispose();
     super.dispose();
+  }
+
+  void _startGenerationProgress(String traceId) {
+    _generationTimer?.cancel();
+    _generationCancelToken = CancelToken();
+    _activeGenerationTraceId = traceId;
+    _generationElapsedSeconds = 0;
+    _cancelRequested = false;
+    setState(() {
+      _generating = true;
+      _genError = null;
+    });
+    final startedAt = DateTime.now();
+    _generationTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted || !_generating) return;
+      setState(() {
+        _generationElapsedSeconds = DateTime.now()
+            .difference(startedAt)
+            .inSeconds;
+      });
+    });
+  }
+
+  void _stopGenerationProgress() {
+    _generationTimer?.cancel();
+    _generationTimer = null;
+    _generationCancelToken = null;
+    _activeGenerationTraceId = null;
+    _cancelRequested = false;
+  }
+
+  void _cancelGeneration() {
+    final cancelToken = _generationCancelToken;
+    if (!_generating || _cancelRequested || cancelToken == null) return;
+    DiagnosticLogger.instance.info('generation.cancel_requested', {
+      'trace_id': _activeGenerationTraceId,
+      'elapsed_seconds': _generationElapsedSeconds,
+    });
+    setState(() => _cancelRequested = true);
+    cancelToken.cancel('user_cancelled');
   }
 
   /// 供主框架调用：处理系统分享或悬浮球传来的一张/多张截图。
@@ -223,10 +271,8 @@ class GeneratePageState extends State<GeneratePage> {
       'model': settings.model,
     });
 
-    setState(() {
-      _generating = true;
-      _genError = null;
-    });
+    _startGenerationProgress(traceId);
+    final cancelToken = _generationCancelToken!;
 
     try {
       final apiKey = await SettingsService.instance.getApiKey() ?? '';
@@ -242,9 +288,15 @@ class GeneratePageState extends State<GeneratePage> {
           systemPrompt: systemPrompt.content,
           userPrompt: prompt,
         );
-        variants = await _requestVariants(settings, apiKey, traceId);
+        variants = await _requestVariants(
+          settings,
+          apiKey,
+          traceId,
+          cancelToken,
+        );
       } else {
         if (_messages.isEmpty) {
+          _stopGenerationProgress();
           setState(() => _generating = false);
           return;
         }
@@ -253,10 +305,16 @@ class GeneratePageState extends State<GeneratePage> {
           'content':
               '$tweakInstruction。请仍然输出两个明显不同的版本，严格使用两个 <variant>...</variant>，不要解释。',
         });
-        variants = await _requestVariants(settings, apiKey, traceId);
+        variants = await _requestVariants(
+          settings,
+          apiKey,
+          traceId,
+          cancelToken,
+        );
       }
 
       if (!mounted) return;
+      _stopGenerationProgress();
       setState(() {
         _results = variants;
         _generating = false;
@@ -283,6 +341,16 @@ class GeneratePageState extends State<GeneratePage> {
         variants: variants,
         traceId: traceId,
       );
+    } on LlmCancelledException catch (e) {
+      logger.info('generation.cancelled', {
+        'trace_id': traceId,
+        'request_id': e.requestId,
+        'elapsed_ms': stopwatch.elapsedMilliseconds,
+      });
+      _stopGenerationProgress();
+      if (!mounted) return;
+      setState(() => _generating = false);
+      _toast('已取消本次生成');
     } on LlmException catch (e) {
       logger.error(
         'generation.llm_failure',
@@ -293,6 +361,7 @@ class GeneratePageState extends State<GeneratePage> {
         },
         error: 'llm_exception',
       );
+      _stopGenerationProgress();
       if (!mounted) return;
       setState(() {
         _generating = false;
@@ -308,6 +377,7 @@ class GeneratePageState extends State<GeneratePage> {
         error: e,
         stackTrace: stack,
       );
+      _stopGenerationProgress();
       if (!mounted) return;
       setState(() {
         _generating = false;
@@ -321,6 +391,7 @@ class GeneratePageState extends State<GeneratePage> {
     String apiKey,
     List<Map<String, String>> messages,
     String traceId,
+    CancelToken cancelToken,
   ) {
     return LlmService.instance.chat(
       baseUrl: settings.baseUrl,
@@ -329,6 +400,7 @@ class GeneratePageState extends State<GeneratePage> {
       messages: messages,
       purpose: 'greeting_generation',
       traceId: traceId,
+      cancelToken: cancelToken,
     );
   }
 
@@ -337,8 +409,9 @@ class GeneratePageState extends State<GeneratePage> {
     SettingsProvider settings,
     String apiKey,
     String traceId,
+    CancelToken cancelToken,
   ) async {
-    final raw = await _chat(settings, apiKey, _messages, traceId);
+    final raw = await _chat(settings, apiKey, _messages, traceId, cancelToken);
     _messages.add({'role': 'assistant', 'content': raw});
     final firstPass = parseGreetingVariants(raw);
     DiagnosticLogger.instance.info('generation.variants.parsed', {
@@ -357,7 +430,13 @@ class GeneratePageState extends State<GeneratePage> {
       'trace_id': traceId,
       'first_pass_count': firstPass.length,
     });
-    final fallbackRaw = await _chat(settings, apiKey, _messages, traceId);
+    final fallbackRaw = await _chat(
+      settings,
+      apiKey,
+      _messages,
+      traceId,
+      cancelToken,
+    );
     _messages.add({'role': 'assistant', 'content': fallbackRaw});
     final fallback = parseGreetingVariants(fallbackRaw);
     return [
@@ -376,14 +455,18 @@ class GeneratePageState extends State<GeneratePage> {
       'trace_id': traceId,
       'message_count': _messages.length,
     });
-    setState(() {
-      _generating = true;
-      _genError = null;
-    });
+    _startGenerationProgress(traceId);
+    final cancelToken = _generationCancelToken!;
     try {
       final apiKey = await SettingsService.instance.getApiKey() ?? '';
-      final variants = await _requestVariants(settings, apiKey, traceId);
+      final variants = await _requestVariants(
+        settings,
+        apiKey,
+        traceId,
+        cancelToken,
+      );
       if (!mounted) return;
+      _stopGenerationProgress();
       setState(() {
         _results = variants;
         _generating = false;
@@ -407,6 +490,16 @@ class GeneratePageState extends State<GeneratePage> {
         'elapsed_ms': stopwatch.elapsedMilliseconds,
         'variant_count': variants.length,
       });
+    } on LlmCancelledException catch (e) {
+      DiagnosticLogger.instance.info('generation.retry.cancelled', {
+        'trace_id': traceId,
+        'request_id': e.requestId,
+        'elapsed_ms': stopwatch.elapsedMilliseconds,
+      });
+      _stopGenerationProgress();
+      if (!mounted) return;
+      setState(() => _generating = false);
+      _toast('已取消本次生成');
     } on LlmException catch (e) {
       DiagnosticLogger.instance.error(
         'generation.retry.llm_failure',
@@ -417,6 +510,7 @@ class GeneratePageState extends State<GeneratePage> {
         },
         error: 'llm_exception',
       );
+      _stopGenerationProgress();
       if (!mounted) return;
       setState(() {
         _generating = false;
@@ -432,6 +526,7 @@ class GeneratePageState extends State<GeneratePage> {
         error: e,
         stackTrace: stack,
       );
+      _stopGenerationProgress();
       if (!mounted) return;
       setState(() {
         _generating = false;
@@ -751,13 +846,33 @@ class GeneratePageState extends State<GeneratePage> {
         ),
         const SizedBox(height: 16),
         IosButton(
-          label: _generating ? '生成中' : '生成两个版本',
+          label: _generating ? '生成中 · $_generationElapsedSeconds 秒' : '生成两个版本',
           icon: _generating ? null : CupertinoIcons.sparkles,
           loading: _generating,
           onPressed: (_generating || !settings.hasApiKey)
               ? null
               : () => _generate(),
         ),
+        if (_generating) ...[
+          const SizedBox(height: 12),
+          IosGroup(
+            children: [
+              IosRow(
+                leading: const CupertinoActivityIndicator(radius: 9),
+                title: _cancelRequested ? '正在取消请求…' : '模型正在生成',
+                subtitle:
+                    '已等待 $_generationElapsedSeconds 秒，最长等待 ${LlmService.receiveTimeoutSeconds} 秒',
+              ),
+              IosRow(
+                title: _cancelRequested ? '取消处理中' : '取消本次生成',
+                titleColor: _cancelRequested
+                    ? Ios.label3(context)
+                    : Ios.red(context),
+                onTap: _cancelRequested ? null : _cancelGeneration,
+              ),
+            ],
+          ),
+        ],
         if (_genError != null) ...[
           const SizedBox(height: 12),
           IosGroup(
